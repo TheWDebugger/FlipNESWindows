@@ -15,7 +15,7 @@ static XGet xget = nullptr; static uint32_t padRaw[2]; static bool padInit = fal
 
 void defaults() {
     static const int k1[8][2] = {{'X', 0}, {'Z', 0}, {VK_LSHIFT, VK_RSHIFT}, {VK_RETURN, 0}, {VK_UP, 0}, {VK_DOWN, 0}, {VK_LEFT, 0}, {VK_RIGHT, 0}};
-    static const int k2[8][2] = {{'G', 0}, {'F', 0}, {'R', 0}, {'T', 0}, {'W', 0}, {'S', 0}, {'A', 0}, {'D', 0}};
+    static const int k2[8][2] = {{'G', 0}, {'F', 0}, {'Y', 0}, {'T', 0}, {'W', 0}, {'S', 0}, {'A', 0}, {'D', 0}};
     static const uint32_t pd[8][2] = {{0x2000, 0x8000}, {0x1000, 0x4000}, {0x0020, 0}, {0x0010, 0}, {0x0001, PAD_STICK_UP}, {0x0002, PAD_STICK_DOWN}, {0x0004, PAD_STICK_LEFT}, {0x0008, PAD_STICK_RIGHT}};
     for (int i = 0; i < 8; i++) for (int j = 0; j < 2; j++) { bind[0][i].key[j] = k1[i][j]; bind[1][i].key[j] = k2[i][j]; bind[0][i].pad[j] = pd[i][j]; bind[1][i].pad[j] = pd[i][j]; }
 }
@@ -30,7 +30,9 @@ void load(const Ini& ini) {
         char k[32]; snprintf(k, sizeof k, "key%d_%d_%d", p, i, j); bind[p][i].key[j] = ini.geti(k, bind[p][i].key[j]);
         snprintf(k, sizeof k, "pad%d_%d_%d", p, i, j); bind[p][i].pad[j] = (uint32_t)ini.geti(k, (int)bind[p][i].pad[j]);
     }
+    if (bind[1][2].key[0] == 'R') bind[1][2].key[0] = 'Y';   // R is the rewind key now, so player 2's old default for Select moved to Y
 }
+
 void save(Ini& ini) {
     ini.set("allow_opposite_dpad", allowOpposites ? 1 : 0);
     for (int p = 0; p < 2; p++) for (int i = 0; i < 8; i++) for (int j = 0; j < 2; j++) {
