@@ -17,7 +17,7 @@ LDFLAGS  += -static -static-libgcc -static-libstdc++ -mwindows
 LDLIBS   += -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -lwinmm -lshell32
 
 OBJDIR := build/obj
-SRCS   := src/nes_core.cpp src/win/main.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp
+SRCS   := src/nes_core.cpp src/win/main.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp src/win/rewind.cpp
 OBJS   := $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(SRCS)) $(OBJDIR)/flipnes_res.o
 TARGET := build/FlipNES.exe
 
