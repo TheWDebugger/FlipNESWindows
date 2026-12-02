@@ -1,0 +1,20 @@
+name: build-windows
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --target FlipNES
+      - uses: actions/upload-artifact@v4
+        with: { name: FlipNES-windows-x64, path: build/Release/FlipNES.exe }
+  core-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pip install numpy
+      - run: g++ -std=c++17 -O2 -w tests/headless.cpp src/nes_core.cpp -o /tmp/headless
+      - run: python3 tests/compare.py fuzz nrom,mmc1,mmc3,mmc5,jy,ntdec 1,2 100
