@@ -9,6 +9,7 @@
 #include "app.h"
 #include "audio.h"
 #include "input.h"
+#include "rewind.h"
 #include "video.h"
 #include <commctrl.h>
 #include <commdlg.h>
@@ -30,9 +31,10 @@ enum {
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
     IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510,
 };
 static const int SCALES = 6, NSLOTS = 10;
+static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
 static const int SPEEDS[] = {25, 50, 100, 200, 400, 800}; static const int VOLS[] = {0, 50, 100, 150, 200}; static const int LATS[] = {30, 50, 100, 160};
 enum { TID_FDS = 1, TID_SAVE = 2 };
 
@@ -164,7 +166,7 @@ static bool openGame(const std::wstring& path) {
     if (nes::isFdsDisk(d.data(), d.size()) && !nes::fdsHasBios()) { pendingFds = path; msgBox(L"This is a Famicom Disk System disk. Choose File > Load FDS BIOS first (a disksys.rom file); the disk starts as soon as the BIOS is loaded."); return false; }
     saveBattery(); std::string err; nes::setRegion(cfg.geti("region", 0));
     if (!nes::loadRom(d.data(), d.size(), err)) { msgBox(W(err), nes::fdsHasBios() ? MB_ICONWARNING : MB_ICONINFORMATION); return false; }
-    romPath = path; loadBattery(); addRecent(path); tools::romChanged(); audio::clear(); renderFrame(); updateTitle(); InvalidateRect(hMain, nullptr, FALSE);
+    rewinder::clear(); romPath = path; loadBattery(); addRecent(path); tools::romChanged(); audio::clear(); renderFrame(); updateTitle(); InvalidateRect(hMain, nullptr, FALSE);
     setStatus(L"Loaded " + baseName(path, true) + L" (mapper " + std::to_wstring(nes::mapper) + L")."); applyOptions(); return true;
 }
 static bool loadMovieData(const std::wstring& path) {
@@ -217,7 +219,7 @@ static void buildMenu() {
     HMENU e = sub(hMenu, L"&Emulation"); add(e, IDM_PAUSE, L"&Pause\tPause"); add(e, IDM_SOFT, L"&Reset (soft)\tCtrl+R"); add(e, IDM_HARD, L"&Power cycle (hard reset)\tCtrl+Shift+R"); sep(e);
     HMENU sp = sub(e, L"&Speed"); for (int i = 0; i < 6; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d%%", SPEEDS[i]); add(sp, IDM_SPEED + i, b); } AppendMenuW(sp, MF_STRING | MF_GRAYED, 0, L"(hold Tab for 4x)");
     HMENU rg = sub(e, L"Re&gion"); add(rg, IDM_REGION_NTSC, L"NTSC (60 Hz)"); add(rg, IDM_REGION_PAL, L"PAL (50 Hz)");
-    hFdsMenu = sub(e, L"&Disk system (FDS)"); HMENU by = sub(e, L"&Bypass screen limits"); add(by, IDM_BY_SPR, L"No sprite limit (more than 8 per line)"); add(by, IDM_BY_L8, L"Show the left 8 pixels"); add(e, IDM_SWEEP, L"Pulse channel sweep unit"); add(e, IDM_BGPAUSE, L"Pause when the window is not active");
+    hFdsMenu = sub(e, L"&Disk system (FDS)"); HMENU by = sub(e, L"&Bypass screen limits"); add(by, IDM_BY_SPR, L"No sprite limit (more than 8 per line)"); add(by, IDM_BY_L8, L"Show the left 8 pixels"); add(e, IDM_SWEEP, L"Pulse channel sweep unit"); add(e, IDM_BGPAUSE, L"Pause when the window is not active"); { HMENU rw = sub(e, L"Re&wind (hold R)"); for (int i = 0; i < 5; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d seconds of history", REWINDS[i]); add(rw, IDM_REWIND + i, i == 0 ? L"Off" : b); } }
     HMENU v = sub(hMenu, L"&Video"); HMENU sc = sub(v, L"&Window size"); for (int i = 1; i <= SCALES; i++) { wchar_t b[16]; _snwprintf(b, 16, L"%dx", i); add(sc, IDM_SCALE + i, b); }
     add(v, IDM_FULLSCREEN, L"&Full screen\tF11"); add(v, IDM_INTSCALE, L"Integer scaling"); add(v, IDM_BILINEAR, L"Smooth scaling (bilinear)");
     HMENU as = sub(v, L"&Aspect ratio"); add(as, IDM_ASPECT + 0, L"Square pixels (1:1)"); add(as, IDM_ASPECT + 1, L"NTSC (8:7 pixels)"); add(as, IDM_ASPECT + 2, L"4:3"); HMENU ov = sub(v, L"&Overscan"); add(ov, IDM_OVERSCAN + 0, L"Shown (full 256x240)"); add(ov, IDM_OVERSCAN + 1, L"Hide top and bottom 8 px"); add(ov, IDM_OVERSCAN + 2, L"Hide all four sides 8 px");
@@ -246,7 +248,7 @@ static void updateMenus() {
     if (recent.empty()) { AppendMenuW(hRecentMenu, MF_STRING | MF_GRAYED, 0, L"(none)"); } else for (size_t i = 0; i < recent.size(); i++) { std::wstring t = L"&" + std::to_wstring((i + 1) % 10) + L"  " + baseName(recent[i], true); AppendMenuW(hRecentMenu, MF_STRING, IDM_RECENT + (UINT)i, t.c_str()); }
     for (int i = 0; i < NSLOTS; i++) { std::wstring l = slotLabel(i + 1); ModifyMenuW(hSaveMenu, IDM_SAVESLOT + i, MF_BYCOMMAND | MF_STRING, IDM_SAVESLOT + i, l.c_str()); ModifyMenuW(hLoadMenu, IDM_LOADSLOT + i, MF_BYCOMMAND | MF_STRING, IDM_LOADSLOT + i, l.c_str()); }
     checkRange(IDM_SELSLOT, NSLOTS, slotSel - 1); checkRange(IDM_SPEED, 6, speedSel); checkRange(IDM_VOL, 5, volSel); checkRange(IDM_LAT, 4, latSel); checkRange(IDM_SCALE + 1, SCALES, scaleSel - 1); checkRange(IDM_ASPECT, 3, aspectSel); checkRange(IDM_OVERSCAN, 3, overscanSel); checkRange(IDM_FILTER, filterCount(), filterIdx);
-    checkRange(IDM_EPSM, 3, cfg.geti("epsm", 0)); checkRange(IDM_EPSMVOL, 2, cfg.geti("epsm_vol", 1) - 1); checkRange(IDM_TASRAM, 3, cfg.geti("tas_ram", 0)); checkRange(IDM_GIFSKIP + 1, 4, gifSkip - 1);
+    checkRange(IDM_REWIND, 5, rewSel); checkRange(IDM_EPSM, 3, cfg.geti("epsm", 0)); checkRange(IDM_EPSMVOL, 2, cfg.geti("epsm_vol", 1) - 1); checkRange(IDM_TASRAM, 3, cfg.geti("tas_ram", 0)); checkRange(IDM_GIFSKIP + 1, 4, gifSkip - 1);
     int ps = 0; for (size_t i = 0; i < palIds.size(); i++) if (palIds[i] == palId) ps = (int)i; checkRange(IDM_PAL, (int)palIds.size(), ps);
     CheckMenuItem(hMenu, IDM_OUTPUT + 0, MF_BYCOMMAND | (outSel == 0 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 2, MF_BYCOMMAND | (outSel == 2 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 3, MF_BYCOMMAND | (outSel == 3 ? MF_CHECKED : MF_UNCHECKED));
     for (int i = 0; i < 16; i++) CheckMenuItem(hMenu, IDM_MIDI + i, MF_BYCOMMAND | (outSel == 1 && midiDev + 1 == i ? MF_CHECKED : MF_UNCHECKED));
@@ -272,6 +274,7 @@ static void loadConfig() {
     FN.paper = cfg.geti("fn_paper", 0xffffff); FN.k = cfg.geti("fn_k", 0x0e0e0e); FN.r = cfg.geti("fn_r", 0xff2a2a); FN.b = cfg.geti("fn_b", 0x0a39ff); FN.g = cfg.geti("fn_g", 0x14a83a); FN.y = cfg.geti("fn_y", 0xffd21f); FN.clean();
     speedSel = std::max(0, std::min(5, speedSel)); volSel = std::max(0, std::min(4, volSel)); latSel = std::max(0, std::min(3, latSel)); outSel = std::max(0, std::min(3, outSel));
     recent.clear(); for (int i = 0; i < 10; i++) { std::string r = cfg.gets("recent" + std::to_string(i)); if (!r.empty()) recent.push_back(W(r)); }
+    rewSel = std::max(0, std::min(4, cfg.geti("rewind", 2))); rewinder::setLimitSeconds(REWINDS[rewSel]);
     input::load(cfg);
 }
 static void saveWinPos() {
@@ -281,6 +284,7 @@ static void saveWinPos() {
 static void saveConfig() {
     cfg.set("scale", scaleSel); cfg.set("aspect", aspectSel); cfg.set("overscan", overscanSel); cfg.sets("filter", FILTERS[filterIdx].id); cfg.sets("palette", palId); cfg.set("speed", speedSel); cfg.set("volume", volSel); cfg.set("latency", latSel); cfg.set("output", outSel); cfg.set("midi_dev", midiDev);
     cfg.set("show_fps", fpsShow ? 1 : 0); cfg.set("gif_skip", gifSkip); cfg.set("region", nes::reg); for (int i = 0; i < 10; i++) cfg.sets("recent" + std::to_string(i), i < (int)recent.size() ? U8(recent[i]) : ""); input::save(cfg);
+    cfg.set("rewind", rewSel);
     if (IsWindow(hMain)) saveWinPos();   // normally already stored in WM_DESTROY: the window no longer exists when this runs at exit
     cfg.save(cfgPath);
 }
@@ -304,6 +308,7 @@ static void doCommand(int id) {
     if (id >= IDM_EPSM && id < IDM_EPSM + 3) { cfg.set("epsm", id - IDM_EPSM); applyOptions(); return; }
     if (id >= IDM_EPSMVOL && id < IDM_EPSMVOL + 2) { cfg.set("epsm_vol", id - IDM_EPSMVOL + 1); applyOptions(); return; }
     if (id >= IDM_TASRAM && id < IDM_TASRAM + 3) { cfg.set("tas_ram", id - IDM_TASRAM); applyOptions(); return; }
+    if (id >= IDM_REWIND && id < IDM_REWIND + 5) { rewSel = id - IDM_REWIND; rewinder::setLimitSeconds(REWINDS[rewSel]); setStatus(rewSel ? L"Rewind on: hold R to go back." : L"Rewind off."); return; }
     if (id >= IDM_GIFSKIP + 1 && id <= IDM_GIFSKIP + 4) { gifSkip = id - IDM_GIFSKIP; return; }
     if (id >= IDM_FDSSIDE && id < IDM_FDSSIDE + 16) { fdsInsert(id - IDM_FDSSIDE); return; }
     std::wstring p;
@@ -346,7 +351,7 @@ static void doCommand(int id) {
         case IDM_MOVIE_PLAY: if (pickFile(false, L"Movies (*.fm2;*.fm3;*.bk2;*.r08)\0*.fm2;*.fm3;*.bk2;*.r08\0All files\0*.*\0", L"fm2", p)) loadMovieData(p); break;
         case IDM_MOVIE_STOP: nes::movieStop(false); setStatus(L"Movie stopped. You have control."); break;
         case IDM_MOVIE_OFFSET: { double v = cfg.getd("tas_offset", -2.5); if (tools::promptNumber(hMain, L"Movie input offset", L"Frames (negative = input is applied earlier; fractions allowed):", v)) { cfg.setd("tas_offset", v); nes::tasOffset = v; } break; }
-        case IDM_KEYS: msgBox(L"Ctrl+O  open a game\nCtrl+R  reset    Ctrl+Shift+R  power cycle\nPause / Ctrl+P  pause\nF5 / F7  quick save / load (slot chosen in File > Select slot)\nTab (hold)  fast forward x4\nF11 / Alt+Enter  full screen (Esc leaves it)\nF12  screenshot    F9  record GIF\nCtrl+K  cheats    Ctrl+H  memory viewer    Ctrl+T  PPU viewer    Ctrl+E  tile editor\nCtrl+D  switch FDS disk side\n\nDefault pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start.\nDefault pad 2: W/A/S/D, F = B, G = A, R = Select, T = Start.\nChange them in Input > Configure controllers.", MB_ICONINFORMATION); break;
+        case IDM_KEYS: msgBox(L"Ctrl+O  open a game\nCtrl+R  reset    Ctrl+Shift+R  power cycle\nPause / Ctrl+P  pause\nF5 / F7  quick save / load (slot chosen in File > Select slot)\nTab (hold)  fast forward x4\nF11 / Alt+Enter  full screen (Esc leaves it)\nF12  screenshot    F9  record GIF\nCtrl+K  cheats    Ctrl+H  memory viewer    Ctrl+T  PPU viewer    Ctrl+E  tile editor\nCtrl+D  switch FDS disk side\nHold R  rewind (Emulation > Rewind sets the length)\n\nDefault pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start.\nDefault pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select.\nChange them in Input > Configure controllers.", MB_ICONINFORMATION); break;
         case IDM_ABOUT: msgBox(std::wstring(L"FlipNES ") + APP_VERSION + L"\n\nA native Windows port of the FlipNES emulator: the cycle-level CPU, PPU and APU core, the mappers (0, 1, 2, 3, 4, 5, 63, 90), the Famicom Disk System and EPSM audio are translated from the original JavaScript and checked against it frame by frame.\n\nData folder: " + dataDir, MB_ICONINFORMATION); break;
     }
 }
@@ -392,7 +397,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
     hInst = hi; INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic); timeBeginPeriod(1);
     initDataDir(); input::init(); loadConfig();
-    nes::hooks.msg = [](const char* s) { setStatus(W(s)); }; nes::hooks.audio = [](const float* a, int n) { audio::push(a, n); }; nes::hooks.midi = midiSend;
+    nes::hooks.msg = [](const char* s) { setStatus(W(s)); }; nes::hooks.audio = [](const float* a, int n) { if (n < 0 || !rewinding) audio::push(a, n); }; nes::hooks.midi = midiSend;
     nes::init(); nes::setRegion(cfg.geti("region", 0)); applyOptions();
     { std::string bios = cfg.gets("fds_bios"); if (!bios.empty()) loadFdsBios(W(bios), true); }
     WNDCLASSEXW wc = {sizeof wc}; wc.style = CS_DBLCLKS; wc.lpfnWndProc = wndProc; wc.hInstance = hi; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH); wc.lpszClassName = L"FlipNESMain"; wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1)); wc.hIconSm = wc.hIcon; RegisterClassExW(&wc);
@@ -417,7 +422,12 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
         if (active) {
             bool tab = fg && (GetAsyncKeyState(VK_TAB) & 0x8000); double mul = SPEEDS[speedSel] / 100.0 * (tab ? 4 : 1); nes::ffw = mul > 1.0; acc += dt * mul; int ran = 0, maxFrames = mul > 1.5 ? 12 : 3;
             while (acc >= nes::FT && ran < maxFrames) {
-                bool kbOK = fg && GetForegroundWindow() == hMain; nes::keys = input::poll(0, kbOK); nes::keys2 = input::poll(1, kbOK); nes::runFrame(); acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
+                bool kbOK = fg && GetForegroundWindow() == hMain;
+                bool rew = kbOK && rewinder::limitSeconds() > 0 && !nes::movieActive() && (GetAsyncKeyState('R') & 0x8000) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+                if (rew != rewinding) { rewinding = rew; audio::clear(); if (!rew) setPart(3, L""); }
+                if (rew) { nes::keys = nes::keys2 = 0; rewinder::step(REWIND_STEP); wchar_t rb[48]; _snwprintf(rb, 48, L"REWIND  %.1f s", rewinder::seconds()); setPart(3, rb); }
+                else { rewinder::capture(); nes::keys = input::poll(0, kbOK); nes::keys2 = input::poll(1, kbOK); }
+                nes::runFrame(); acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
             }
             if (acc > nes::FT * 3) acc = 0;
             if (ran) { renderFrame(); present(); }
