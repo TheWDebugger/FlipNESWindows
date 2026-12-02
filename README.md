@@ -1,4 +1,4 @@
-# FlipNES for Windows
+# FlipNESWindows (FlipNES v2.0)
 
 A native Windows port of **FlipNES v1.95** (the single-file HTML/JavaScript NES emulator). It is not a wrapper around the web page: the
 emulation core was translated to C++17 and the front end is a plain Win32 application (menu bar, status bar, standard dialogs, tool
