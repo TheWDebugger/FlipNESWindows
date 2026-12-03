@@ -253,7 +253,6 @@ static std::vector<uint8_t> wavBytes(const std::vector<int16_t>& pcm, int rate) 
     return o;
 }
 
-static std::string fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
 static std::string fmt(const char* f, ...) { char b[512]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return b; }
 
 bool convert(const std::vector<uint8_t>& wavData, const Options& opt, Result& res, Progress progress) {
