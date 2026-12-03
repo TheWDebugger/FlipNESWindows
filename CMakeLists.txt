@@ -20,6 +20,7 @@ if(WIN32)
   enable_language(RC)
   add_executable(FlipNES WIN32
     src/win/main.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp src/win/rewind.cpp
+    src/win/wavconv.cpp src/wav2studybox.cpp
     src/win/flipnes.rc)
   target_link_libraries(FlipNES PRIVATE nes_core user32 gdi32 comctl32 comdlg32 winmm shell32 kernel32)
   target_compile_definitions(FlipNES PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
