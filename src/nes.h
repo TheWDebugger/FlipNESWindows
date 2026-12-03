@@ -12,6 +12,7 @@ struct Hooks {
     void (*msg)(const char*) = nullptr;                  // status text
     void (*audio)(const float*, int) = nullptr;          // a batch of mono samples at the output rate
     void (*midi)(int, int, int) = nullptr;               // MIDI short message (status, data1, data2)
+    void (*input)() = nullptr;                           // called when the game reads the controllers: refresh keys / keys2 with the newest button state
 };
 extern Hooks hooks;
 
