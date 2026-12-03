@@ -2,8 +2,8 @@
 // NOTE: every compound expression that performs several bus reads is split so reads happen in the JavaScript order.
 namespace nes {
 
-static inline int inp() { return (tas && tas->on) ? tas->cur : keys; }
-static inline int inp2() { return (tas && tas->on) ? (tas->live2 ? (tas->cur2 | keys2) : tas->cur2) : keys2; }
+static inline int inp() { if (tas && tas->on) return tas->cur; if (hooks.input) hooks.input(); return keys; }
+static inline int inp2() { if (tas && tas->on) { if (!tas->live2) return tas->cur2; if (hooks.input) hooks.input(); return tas->cur2 | keys2; } if (hooks.input) hooks.input(); return keys2; }
 
 static void bt(int r, int a) { atick(); tkd++; if (r && dmcReq) dmcDma(a); }
 static int rd(int a) { if (inS) bt(1, a); return ibus = rd1(a); }
