@@ -281,7 +281,7 @@ static double epGen() {
 static void epUpd() { epOn = epMode == 2 ? 0 : (epMode == 1 || epHdr || epSeen) ? 1 : 0; }
 
 // ---- MIDI view of the APU -------------------------------------------------------------------------------
-static void send_(int a, int b, int c_) { if (outMode == 1 && hooks.midi) hooks.midi(a, b, c_); }
+static void send_(int a, int b, int c_) { if ((outMode == 1 || outMode == 3) && hooks.midi) hooks.midi(a, b, c_); }
 struct Tgt { bool act; double n; int v; };
 static Tgt tgtOf(int i) {
     Chan& c = *ch[i]; int v_ = i == 2 ? 15 : c.cst ? c.vol : c.env; bool act = c.en && c.len > 0 && v_ > 0; double n = 0;
@@ -297,8 +297,30 @@ static void midiUpd(int i, Tgt t_) {
 static void midiOn(int i, Tgt t_) { Chan& c = *ch[i]; c.cur = (int)jsRound(t_.n); c.curB = c.curE = -1; midiUpd(i, t_); send_(0x90 | MCH[i], c.cur, 100); }
 static void midiOff(int i) { Chan& c = *ch[i]; if (c.cur >= 0) send_(0x80 | MCH[i], c.cur, 0); c.cur = -1; }
 static const int MIDIPG[4] = {81, 82, 80, 82};
+// ---- "MarioNES MIDI": the sound scheme of MarioNES v1.5 (a 2004 Visual Basic emulator that played the APU through the Windows MIDI synth) --------
+// MIDI channels 0-3 = square 1, square 2, triangle, noise. General MIDI programs (0-based) 80 Lead 1 (square), 80 Lead 1 (square), 74 Recorder, 127 Gunshot.
+// Plain note-on / note-off only: no pitch bend, no volume controller, no duty-cycle patch switching, no DMC. Velocity is taken from the channel volume when the note starts.
+static const int MMPROG[4] = {80, 80, 74, 127};
+static int mmLast = -1;
+static void mmOn(int i, int n, int vel) { ch[i]->cur = n; send_(0x90 | i, n, vel); }
+static void mmOff(int i) { Chan& c = *ch[i]; if (c.cur >= 0) send_(0x80 | i, c.cur, 0); c.cur = -1; }
+static void apuFrameMM() {
+    if (mmLast != 3) { mmLast = 3; for (int i = 0; i < 4; i++) { send_(0xb0 | i, 123, 0); send_(0xc0 | i, MMPROG[i], 0); ch[i]->cur = -1; } }
+    for (int i = 0; i < 4; i++) {
+        Chan& c = *ch[i]; int trig = c.trig; c.trig = 0; Tgt t_ = tgtOf(i); int vel = std::max(1, std::min(127, (int)jsRound(t_.v * 127 / 15.0)));
+        if (i == 3) {
+            if (trig) { mmOff(3); if (t_.act) { int per = std::max(4, c.per); mmOn(3, std::max(24, std::min(96, 96 - (int)jsRound(6 * std::log2(per / 4.0)))), vel); } }
+            else if (!t_.act) mmOff(3);
+            continue;
+        }
+        if (!t_.act) { mmOff(i); continue; }
+        int n = (int)jsRound(t_.n); if (c.cur != n) { mmOff(i); mmOn(i, n, vel); }
+    }
+}
 static void apuFrame() {
+    if (outMode != 3) mmLast = -1;
     if (outMode == 0) { for (auto* c : ch) c->trig = 0; return; }
+    if (outMode == 3) { apuFrameMM(); return; }
     for (int i = 0; i < 3; i++) { Chan& c = *ch[i]; int d = i < 2 ? effD(c) : dov[2], p_ = d < 0 ? 38 : MIDIPG[d]; if (c.curD != d) { c.curD = d; send_(0xc0 | MCH[i], p_, 0); } }
     for (int i = 0; i < 4; i++) {
         Chan& c = *ch[i]; if (!c.trig) continue; c.trig = 0; Tgt t_ = tgtOf(i);
@@ -312,6 +334,6 @@ static void apuFrame() {
     }
 }
 static void panic_() { for (int m : MCH) send_(0xb0 | m, 123, 0); for (auto* c : ch) c->cur = -1; }
-static void midiInit_() { for (int i = 0; i < 3; i++) send_(0xc0 | i, PROG_[i], 0); for (auto* c : ch) c->curD = -1; }
+static void midiInit_() { mmLast = -1; if (outMode == 3) return; for (int i = 0; i < 3; i++) send_(0xc0 | i, PROG_[i], 0); for (auto* c : ch) c->curD = -1; }
 
 } // namespace nes
