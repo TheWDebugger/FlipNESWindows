@@ -43,8 +43,10 @@ void save(Ini& ini) {
 // reads every connected controller once; the first one is player 1, the second player 2
 static void pollPads() {
     padRaw[0] = padRaw[1] = 0; if (!xget) return; int n = 0;
+    static DWORD retryAt[4];   // asking XInput about an empty slot is slow, so an empty slot is only asked again once a second
     for (DWORD slot = 0; slot < 4 && n < 2; slot++) {
-        XState s; ZeroMemory(&s, sizeof s); if (xget(slot, &s) != ERROR_SUCCESS) continue;
+        DWORD tick = GetTickCount(); if (retryAt[slot] && (LONG)(tick - retryAt[slot]) < 0) continue;
+        XState s; ZeroMemory(&s, sizeof s); if (xget(slot, &s) != ERROR_SUCCESS) { retryAt[slot] = (tick + 1000) | 1; continue; } retryAt[slot] = 0;
         uint32_t m = s.buttons; const int dz = 16000;
         if (s.ly > dz) m |= PAD_STICK_UP; if (s.ly < -dz) m |= PAD_STICK_DOWN; if (s.lx < -dz) m |= PAD_STICK_LEFT; if (s.lx > dz) m |= PAD_STICK_RIGHT;
         if (s.lt > 128) m |= PAD_LT; if (s.rt > 128) m |= PAD_RT; padRaw[n++] = m;
