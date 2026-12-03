@@ -63,6 +63,13 @@ static void updateStatusParts() {
     if (!hStatus) return; RECT rc; GetClientRect(hMain, &rc); int w = rc.right; int parts[4] = {std::max(100, w - 360), std::max(160, w - 250), std::max(220, w - 120), -1}; SendMessageW(hStatus, SB_SETPARTS, 4, (LPARAM)parts);
 }
 void setStatus(const std::wstring& s) { statusMsg = s; statusUntil = GetTickCount() + 4000; if (hStatus) SendMessageW(hStatus, SB_SETTEXTW, 0, (LPARAM)s.c_str()); }
+static bool liveKbOK = false;   // keyboard input allowed right now (set by the frame loop)
+// Called by the core whenever the game latches the controllers, so the game sees the newest button state instead of the one from the start of the frame
+static void liveInput() {
+    static LARGE_INTEGER lastPoll; LARGE_INTEGER t; QueryPerformanceCounter(&t);
+    if (rewinding || (lastPoll.QuadPart && (t.QuadPart - lastPoll.QuadPart) * 4000 < qpcFreq.QuadPart)) return;   // at most one real poll per 0.25 ms
+    lastPoll = t; nes::keys = input::poll(0, liveKbOK); nes::keys2 = input::poll(1, liveKbOK);
+}
 static void setPart(int i, const std::wstring& s) { if (hStatus) SendMessageW(hStatus, SB_SETTEXTW, i, (LPARAM)s.c_str()); }
 static void msgBox(const std::wstring& t, UINT icon = MB_ICONINFORMATION) { MessageBoxW(hMain, t.c_str(), L"FlipNES", MB_OK | icon); }
 static void updateTitle() {
@@ -136,9 +143,9 @@ static bool pickFile(bool save, const wchar_t* filter, const wchar_t* defExt, st
 
 // ---- options -> core -----------------------------------------------------------------------------------------------
 static void midiClose() { if (hmo) { for (int c = 0; c < 16; c++) midiOutShortMsg(hmo, 0xB0 | c | (123 << 8)); midiOutClose(hmo); hmo = nullptr; } }
-static void midiOpen() { midiClose(); if (outSel == 1 && midiDev >= -1) { if (midiOutOpen(&hmo, midiDev < 0 ? MIDI_MAPPER : (UINT)midiDev, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) hmo = nullptr; } }
+static void midiOpen() { midiClose(); if ((outSel == 1 && midiDev >= -1) || outSel == 4) { if (midiOutOpen(&hmo, (outSel == 4 || midiDev < 0) ? MIDI_MAPPER : (UINT)midiDev, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) hmo = nullptr; } }
 static void applyOptions() {
-    nes::outMode = outSel == 1 ? 1 : outSel == 3 ? 2 : 0; nes::crushOn = outSel == 2;
+    nes::outMode = outSel == 1 ? 1 : outSel == 3 ? 2 : outSel == 4 ? 3 : 0; nes::crushOn = outSel == 2;
     nes::epMode = cfg.geti("epsm", 0); nes::epVol = cfg.geti("epsm_vol", 1); nes::swOn = cfg.geti("sweep", 1) != 0; nes::bySpr = cfg.geti("by_spr", 0); nes::byL8 = cfg.geti("by_l8", 0);
     audio::setVolume(VOLS[volSel] / 100.0); nes::tasRamMode = cfg.geti("tas_ram", 0); nes::tasOffset = cfg.getd("tas_offset", -2.5);
 }
@@ -229,7 +236,7 @@ static void buildMenu() {
     sep(pl); add(pl, IDM_PALLOAD, L"Load .pal file..."); add(pl, IDM_PALSAVE, L"Save current palette as .pal..."); add(v, IDM_VIDSETTINGS, L"Palette and Flipnote filter &settings..."); add(v, IDM_SHOWFPS, L"Show frame rate");
     HMENU a = sub(hMenu, L"&Audio"); HMENU vo = sub(a, L"&Volume"); for (int i = 0; i < 5; i++) { wchar_t b[16]; _snwprintf(b, 16, L"%d%%", VOLS[i]); add(vo, IDM_VOL + i, b); }
     HMENU la = sub(a, L"&Latency"); const wchar_t* ln[4] = {L"Lowest (30 ms)", L"Low (50 ms)", L"Safe (100 ms)", L"Safest (160 ms)"}; for (int i = 0; i < 4; i++) add(la, IDM_LAT + i, ln[i]);
-    HMENU ou = sub(a, L"&Output"); add(ou, IDM_OUTPUT + 0, L"8-bit sound (APU)"); add(ou, IDM_OUTPUT + 2, L"8-bit sound (APU), bitcrushed"); add(ou, IDM_OUTPUT + 3, L"Off"); hMidiMenu = sub(ou, L"MIDI output device (the APU as notes)");
+    HMENU ou = sub(a, L"&Output"); add(ou, IDM_OUTPUT + 0, L"8-bit sound (APU)"); add(ou, IDM_OUTPUT + 2, L"8-bit sound (APU), bitcrushed"); add(ou, IDM_OUTPUT + 3, L"Off"); add(ou, IDM_OUTPUT + 4, L"MarioNES MIDI (Windows default synth)"); hMidiMenu = sub(ou, L"MIDI output device (the APU as notes)");
     add(hMidiMenu, IDM_MIDI + 0, L"Windows default synth"); UINT nd = midiOutGetNumDevs(); for (UINT i = 0; i < nd && i < 15; i++) { MIDIOUTCAPSW c; if (midiOutGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR) add(hMidiMenu, IDM_MIDI + 1 + i, c.szPname); }
     HMENU ep = sub(a, L"&EPSM expansion audio"); add(ep, IDM_EPSM + 0, L"Auto (header or $401C-$401F write)"); add(ep, IDM_EPSM + 1, L"Always on"); add(ep, IDM_EPSM + 2, L"Off"); sep(ep); add(ep, IDM_EPSMVOL + 0, L"Volume 100%"); add(ep, IDM_EPSMVOL + 1, L"Volume 200%");
     HMENU i = sub(hMenu, L"&Input"); add(i, IDM_CONTROLS, L"&Configure controllers..."); sep(i); add(i, IDM_OPPOSITES, L"Allow &opposite D-pad directions (Left+Right, Up+Down)");
@@ -250,7 +257,7 @@ static void updateMenus() {
     checkRange(IDM_SELSLOT, NSLOTS, slotSel - 1); checkRange(IDM_SPEED, 6, speedSel); checkRange(IDM_VOL, 5, volSel); checkRange(IDM_LAT, 4, latSel); checkRange(IDM_SCALE + 1, SCALES, scaleSel - 1); checkRange(IDM_ASPECT, 3, aspectSel); checkRange(IDM_OVERSCAN, 3, overscanSel); checkRange(IDM_FILTER, filterCount(), filterIdx);
     checkRange(IDM_REWIND, 5, rewSel); checkRange(IDM_EPSM, 3, cfg.geti("epsm", 0)); checkRange(IDM_EPSMVOL, 2, cfg.geti("epsm_vol", 1) - 1); checkRange(IDM_TASRAM, 3, cfg.geti("tas_ram", 0)); checkRange(IDM_GIFSKIP + 1, 4, gifSkip - 1);
     int ps = 0; for (size_t i = 0; i < palIds.size(); i++) if (palIds[i] == palId) ps = (int)i; checkRange(IDM_PAL, (int)palIds.size(), ps);
-    CheckMenuItem(hMenu, IDM_OUTPUT + 0, MF_BYCOMMAND | (outSel == 0 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 2, MF_BYCOMMAND | (outSel == 2 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 3, MF_BYCOMMAND | (outSel == 3 ? MF_CHECKED : MF_UNCHECKED));
+    CheckMenuItem(hMenu, IDM_OUTPUT + 0, MF_BYCOMMAND | (outSel == 0 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 2, MF_BYCOMMAND | (outSel == 2 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 3, MF_BYCOMMAND | (outSel == 3 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 4, MF_BYCOMMAND | (outSel == 4 ? MF_CHECKED : MF_UNCHECKED));
     for (int i = 0; i < 16; i++) CheckMenuItem(hMenu, IDM_MIDI + i, MF_BYCOMMAND | (outSel == 1 && midiDev + 1 == i ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(hMenu, IDM_PAUSE, MF_BYCOMMAND | (nes::paused ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_REGION_NTSC, MF_BYCOMMAND | (nes::reg == 0 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_REGION_PAL, MF_BYCOMMAND | (nes::reg == 1 ? MF_CHECKED : MF_UNCHECKED));
     auto chk = [&](UINT id, bool on) { CheckMenuItem(hMenu, id, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED)); };
@@ -272,7 +279,7 @@ static void loadConfig() {
     speedSel = cfg.geti("speed", 2); volSel = cfg.geti("volume", 2); latSel = cfg.geti("latency", 2); outSel = cfg.geti("output", 0); midiDev = cfg.geti("midi_dev", -1); fpsShow = cfg.geti("show_fps", 1) != 0; gifSkip = std::max(1, std::min(4, cfg.geti("gif_skip", 2)));
     FN.bri = cfg.geti("fn_bri", 0); FN.con = cfg.geti("fn_con", 0); FN.col = cfg.geti("fn_col", 48); FN.hue = cfg.geti("fn_hue", 0); FN.str = cfg.geti("fn_str", 100); FN.pat = cfg.geti("fn_pat", 1); FN.d3 = cfg.geti("fn_d3", 0) != 0;
     FN.paper = cfg.geti("fn_paper", 0xffffff); FN.k = cfg.geti("fn_k", 0x0e0e0e); FN.r = cfg.geti("fn_r", 0xff2a2a); FN.b = cfg.geti("fn_b", 0x0a39ff); FN.g = cfg.geti("fn_g", 0x14a83a); FN.y = cfg.geti("fn_y", 0xffd21f); FN.clean();
-    speedSel = std::max(0, std::min(5, speedSel)); volSel = std::max(0, std::min(4, volSel)); latSel = std::max(0, std::min(3, latSel)); outSel = std::max(0, std::min(3, outSel));
+    speedSel = std::max(0, std::min(5, speedSel)); volSel = std::max(0, std::min(4, volSel)); latSel = std::max(0, std::min(3, latSel)); outSel = std::max(0, std::min(4, outSel));
     recent.clear(); for (int i = 0; i < 10; i++) { std::string r = cfg.gets("recent" + std::to_string(i)); if (!r.empty()) recent.push_back(W(r)); }
     rewSel = std::max(0, std::min(4, cfg.geti("rewind", 2))); rewinder::setLimitSeconds(REWINDS[rewSel]);
     input::load(cfg);
@@ -304,7 +311,7 @@ static void doCommand(int id) {
     if (id >= IDM_VOL && id < IDM_VOL + 5) { volSel = id - IDM_VOL; audio::setVolume(VOLS[volSel] / 100.0); return; }
     if (id >= IDM_LAT && id < IDM_LAT + 4) { latSel = id - IDM_LAT; startAudio(); return; }
     if (id >= IDM_MIDI && id < IDM_MIDI + 16) { midiDev = id - IDM_MIDI - 1; outSel = 1; midiOpen(); applyOptions(); setStatus(L"The APU now plays through a MIDI device."); return; }
-    if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3) { outSel = id - IDM_OUTPUT; midiClose(); applyOptions(); return; }
+    if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3 || id == IDM_OUTPUT + 4) { outSel = id - IDM_OUTPUT; midiOpen(); applyOptions(); if (outSel == 4) setStatus(hmo ? L"MarioNES MIDI: the APU plays through the Windows default MIDI synth." : L"MarioNES MIDI: could not open the Windows MIDI synth."); return; }
     if (id >= IDM_EPSM && id < IDM_EPSM + 3) { cfg.set("epsm", id - IDM_EPSM); applyOptions(); return; }
     if (id >= IDM_EPSMVOL && id < IDM_EPSMVOL + 2) { cfg.set("epsm_vol", id - IDM_EPSMVOL + 1); applyOptions(); return; }
     if (id >= IDM_TASRAM && id < IDM_TASRAM + 3) { cfg.set("tas_ram", id - IDM_TASRAM); applyOptions(); return; }
@@ -397,7 +404,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
     hInst = hi; INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic); timeBeginPeriod(1);
     initDataDir(); input::init(); loadConfig();
-    nes::hooks.msg = [](const char* s) { setStatus(W(s)); }; nes::hooks.audio = [](const float* a, int n) { if (n < 0 || !rewinding) audio::push(a, n); }; nes::hooks.midi = midiSend;
+    nes::hooks.msg = [](const char* s) { setStatus(W(s)); }; nes::hooks.audio = [](const float* a, int n) { if (n < 0 || !rewinding) audio::push(a, n); }; nes::hooks.midi = midiSend; nes::hooks.input = liveInput;
     nes::init(); nes::setRegion(cfg.geti("region", 0)); applyOptions();
     { std::string bios = cfg.gets("fds_bios"); if (!bios.empty()) loadFdsBios(W(bios), true); }
     WNDCLASSEXW wc = {sizeof wc}; wc.style = CS_DBLCLKS; wc.lpfnWndProc = wndProc; wc.hInstance = hi; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH); wc.lpszClassName = L"FlipNESMain"; wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1)); wc.hIconSm = wc.hIcon; RegisterClassExW(&wc);
@@ -426,7 +433,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
                 bool rew = kbOK && rewinder::limitSeconds() > 0 && !nes::movieActive() && (GetAsyncKeyState('R') & 0x8000) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
                 if (rew != rewinding) { rewinding = rew; audio::clear(); if (!rew) setPart(3, L""); }
                 if (rew) { nes::keys = nes::keys2 = 0; rewinder::step(REWIND_STEP); wchar_t rb[48]; _snwprintf(rb, 48, L"REWIND  %.1f s", rewinder::seconds()); setPart(3, rb); }
-                else { rewinder::capture(); nes::keys = input::poll(0, kbOK); nes::keys2 = input::poll(1, kbOK); }
+                liveKbOK = kbOK && !rew;
+                if (!rew) { rewinder::capture(); nes::keys = input::poll(0, kbOK); nes::keys2 = input::poll(1, kbOK); }
                 nes::runFrame(); acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
             }
             if (acc > nes::FT * 3) acc = 0;
