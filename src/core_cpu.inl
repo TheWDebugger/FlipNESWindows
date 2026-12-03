@@ -48,6 +48,7 @@ static int rd1(int a) {
 static int rd0(int a) {
     if (a < 0x2000) return ram[a & 0x7ff];
     if (mapper == 20 && a >= 0x4020) return fdsRd(a);
+    if (mapper == 186 && a >= 0x4200) return sbRd(a);
     if (mapper == 5 && a >= 0x5000) return m5Rd(a);
     if (a >= 0x8000 && mapper == 63) { int o = m63p[a >> 13 & 3]; if (o < 0) { m63ob++; return bus; } return PRG(o + (a & 0x1fff)); }
     if (a >= 0x8000 && mapper == 90) return PRG(jyP[a >> 13 & 3] + (a & 0x1fff));
@@ -86,6 +87,7 @@ static void wr1(int a, int d) {
     else if (a >= 0x401c && a < 0x4020) { if (epMode != 2) { if (!epOn) { epSeen = 1; epUpd(); char b[80]; snprintf(b, sizeof b, "EPSM audio detected (write to $%X)", a); msg(b); } epPort(a & 3, d); } }
     else if (mapper == 5 && a >= 0x5000) m5Wr(a, d);
     else if (mapper == 20) fdsWr(a, d);
+    else if (mapper == 186) sbWr(a, d);
     else if (a >= 0x5000 && a < 0x6000) { if (mapper == 90) jyW5(a, d); }
     else if (a >= 0x8000) {
         if (mapper == 90) jyW(a, d); else if (mapper == 4) mmcW(a, d); else if (mapper == 1) m1w(a, d);

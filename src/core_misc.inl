@@ -25,6 +25,7 @@ static void reset_(bool clearSram) {
     if (mapper == 90) jyReset();
     if (mapper == 5) m5Reset();
     if (mapper == 20) fdsReset();
+    if (mapper == 186) sbReset();
     pc = rd16(0xfffc); intClr();
 }
 void hardReset() { movieStop(true); reset_(!hasBattery); }
@@ -51,7 +52,7 @@ void runFrame() {
             inS = true; tkd = dmaCy = 0; int c1 = step(), sd = stall; stall = 0; inS = false; int c0 = c1 + sd; (void)c0;
             while (tkd < c1 + dmaCy) { atick(); tkd++; if (dmcReq) dmcDma(); }
             if (sd) { int kN = icN, kI = icI; for (int i = sd > 8 ? 1 : sd; i > 0; i--) oamDmaRun(); icN = kN; icI = kI; }
-            int c = tkd; debt -= c; if (jyCpu) jyClkN(c); if (mapper == 20) fdsTick(c);
+            int c = tkd; debt -= c; if (jyCpu) jyClkN(c); if (mapper == 20) fdsTick(c); else if (mapper == 186) sbTick(c);
         }
         ppuRun((sl + 1) * 341);
     }
@@ -91,8 +92,14 @@ bool loadRom(const uint8_t* d, size_t n, std::string& err) {
         movieStop(true); reset_(true); running = true; paused = false; return true;
     }
     if (isFdsBios(d, n)) { std::string info; fdsSetBios(d, n, fdsPatchOn, info); err = info; return false; }
+    if (isStudyBoxTape(d, n)) {
+        epHdr = 0; if (!sbLoadTapeImpl(d, n, err)) return false;
+        movieStop(true); reset_(true); running = true; paused = false; return true;
+    }
+    if (isStudyBoxBios(d, n)) { std::string info; sbSetBios(d, n, info); err = info; return false; }
     if (n < 16 || d[0] != 78 || d[1] != 69 || d[2] != 83 || d[3] != 26) { err = "That file is not a valid iNES (.nes) ROM."; return false; }
     bool n2 = (d[7] & 12) == 8; int pbk = d[4] | (n2 && (d[9] & 15) != 15 ? (d[9] & 15) << 8 : 0), cb = d[5], mp = d[6] >> 4 | (d[7] & 0xf0);
+    if (mp == 186) { err = "This is the Study Box BIOS cartridge, which is useless on its own. Use File > Load Study Box BIOS, then open a .studybox tape."; return false; }
     if (!(mp == 0 || mp == 1 || mp == 2 || mp == 3 || mp == 4 || mp == 5 || mp == 63 || mp == 90)) { err = "Mapper " + std::to_string(mp) + " is not supported. Mappers 0, 1, 2, 3, 4, 5, 63 and 90 work, and .fds disks run with an FDS BIOS."; return false; }
     size_t off = 16 + (d[6] & 4 ? 512 : 0);
     auto slice = [&](size_t a, size_t len) { std::vector<u8> r; if (a < n) r.assign(d + a, d + std::min(n, a + len)); return r; };
@@ -238,6 +245,7 @@ void ppuPoke(int addr, int val) { addr &= 0x3fff; if (addr < 0x2000 && !chrRam) 
 int cpuPeek(int a) {
     a &= 0xffff;
     if (a < 0x2000) return ram[a & 0x7ff];
+    if (mapper == 186 && a >= 0x4400) return sbRd(a);
     if (a >= 0x8000) {
         if (mapper == 20) return fdsRd(a);
         if (mapper == 63) { int o = m63p[a >> 13 & 3]; return o < 0 ? 0 : PRG(o + (a & 0x1fff)); }
@@ -249,7 +257,7 @@ int cpuPeek(int a) {
     if (a >= 0x6000) { if (mapper == 20) return fdsRam[a - 0x6000]; if (mapper == 5) return (size_t)(m5rb * 8192 + a - 0x6000) < sram.size() ? sram[m5rb * 8192 + a - 0x6000] : 0; return (size_t)(a - 0x6000) < sram.size() ? sram[a - 0x6000] : 0; }
     return 0;
 }
-void cpuPoke(int a, int vv) { a &= 0xffff; if (a < 0x2000) ram[a & 0x7ff] = (u8)vv; else if (a >= 0x6000 && a < 0x8000 && (size_t)(a - 0x6000) < sram.size()) sram[a - 0x6000] = (u8)vv; }
+void cpuPoke(int a, int vv) { a &= 0xffff; if (a < 0x2000) ram[a & 0x7ff] = (u8)vv; else if (mapper == 186 && a >= 0x4400 && a < 0x8000) sbWr(a, vv); else if (a >= 0x6000 && a < 0x8000 && (size_t)(a - 0x6000) < sram.size()) sram[a - 0x6000] = (u8)vv; }
 CpuRegs cpuRegs() { return {A, X, Y, sp, pc, p, cyc, ctrl, mask, v, t}; }
 double rawPdot() { return pdot; }
 
@@ -277,6 +285,7 @@ static void serialize(Ser& s) {
     s.v(P[0]); s.v(P[1]); s.v(T); s.v(N); s.v(D); s.v(fc); s.v(fm); s.v(odd_); s.v(ph); s.v(sm); s.v(sn); s.v(smF); s.v(fLp); s.v(fIrq); s.v(fInh); s.v(fDly); s.v(fNew); s.v(fAck); s.v(fClr);
     s.v(cyc); s.v(dmcReq); s.v(dmcDly); s.v(pRstUntil); s.v(reg);
     s.v(epSeen); if (!ep) ep = epNew(); s.raw(ep, sizeof(Ep));
+    if (mapper == 186) { s.v(sb); s.raw(sbRamA, sizeof sbRamA); s.raw(sbNtExt, sizeof sbNtExt); s.v(sbOut); }
 }
 std::vector<uint8_t> saveState() {
     Ser s; s.w_ = true; u32 magic = 0x31534E46u; s.v(magic); u32 ver = 1; s.v(ver);

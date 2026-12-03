@@ -42,11 +42,12 @@ int R[8] = {0, 2, 4, 5, 6, 7, 0, 1}, bsel = 0, mlat = 0, mcnt = 0, mrel = 0, men
 static u8 bg_[256], sv_[256], sb_[256];
 
 // cheats
+static int sbRegA();   // Study Box RAM bank register (defined in core_studybox.inl)
 int chtN = 0; struct ChtRam { int a, v, c; }; static std::vector<ChtRam> chtRam;
 static int16_t chtV[32768], chtC[32768];
 static void chtPoke() {
     for (auto& c : chtRam) {
-        int a = c.a; u8* ar = a < 0x2000 ? ram : sram.data(); int i = a < 0x2000 ? (a & 0x7ff) : a - 0x6000;
+        int a = c.a; u8* ar = a < 0x2000 ? ram : sram.data(); int i = a < 0x2000 ? (a & 0x7ff) : a - 0x6000; if (mapper == 186 && a >= 0x6000 && a < 0x8000) i += (sbRegA() >> 6 & 3) * 8192;
         if (a >= 0x2000 && (size_t)i >= sram.size()) continue;
         if (c.c >= 0 && ar[i] != c.c) continue;
         ar[i] = (u8)c.v;

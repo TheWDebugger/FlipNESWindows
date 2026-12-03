@@ -13,6 +13,7 @@
 
 #include "core_state.inl"
 #include "core_mappers.inl"
+#include "core_studybox.inl"
 #include "core_ppu.inl"
 #include "core_cpu.inl"
 #include "core_apu.inl"

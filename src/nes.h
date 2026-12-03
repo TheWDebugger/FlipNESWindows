@@ -84,6 +84,20 @@ std::vector<uint8_t> fdsSaveDisk(bool& lost);
 bool fdsIsActive();
 extern bool fdsPatchOn;
 
+// ---- Study Box (Fukutake cassette learning system) -------------------------------------------------------
+struct StudyBoxStatus { bool active = false, seeking = false, audio = false, found = false; int pages = 0, page = -1; double seconds = 0, totalSeconds = 0; int64_t bytesRead = 0; };
+bool isStudyBoxTape(const uint8_t* d, size_t n);       // a .studybox file ("STBX")
+bool isStudyBoxBios(const uint8_t* d, size_t n);       // a 262144 byte StudyBox.bin, headerless or with an iNES header
+void sbSetBios(const uint8_t* d, size_t n, std::string& info);
+bool sbHasBios();
+bool sbIsActive();                                     // a Study Box tape is loaded and running
+int  sbPageCount();
+std::string sbInfo();                                  // one-line description of the loaded tape (page count, audio notes)
+StudyBoxStatus sbStatus();
+void sbRewindTape();                                   // put the tape back to just before the first page
+void sbSeekPage(int page);                             // move the tape to the start of a page (0-based)
+void sbSetVolume(double v);                            // tape audio level, 0..1 (default 0.5)
+
 // ---- cartridge RAM persistence --------------------------------------------------------------------
 std::vector<uint8_t> romFileBytes();                   // the iNES image as loaded (for "Save ROM" after hex edits)
 std::vector<uint8_t> buildRomWithEdits();              // rebuilds an iNES file from the current PRG/CHR data

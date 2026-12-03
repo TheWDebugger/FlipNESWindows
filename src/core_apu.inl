@@ -89,16 +89,16 @@ static void atick() {
     int tn = dov[2] >= 0 ? ((T.len > 0 && T.lin > 0 && T.tp >= 2 && (DUTY[dov[2]] >> (7 - (T.seq >> 2)) & 1)) ? 15 : 0) : T.tp < 2 ? 7 : (T.seq < 16 ? 15 - T.seq : T.seq - 16);
     int nzv = (N.len && !(N.sh & 1)) ? (N.cst ? N.vol : N.env) : 0;
     double x = tn / 8227.0 + nzv / 12241.0 + D.out / 22638.0 + (mapper == 5 ? m5pcm / 22638.0 : 0);
-    sm += (pp ? 95.88 / (8128.0 / pp + 100) : 0) + (x != 0 ? 159.79 / (1 / x + 100) : 0); smF += fsa.fo; sn++;
+    sm += (pp ? 95.88 / (8128.0 / pp + 100) : 0) + (x != 0 ? 159.79 / (1 / x + 100) : 0); smF += fsa.fo; sn++; if (mapper == 186) sbSmT += sbOut;
     if (++ph >= cps) {
         ph -= cps;
         if (outMode == 0 && !ffw && hooks.audio) {
             fLp += (smF / sn - fLp) * .23;
-            double sv = (sm / sn + fLp + (epOn ? (eLast = epN ? epM / epN : eLast) : 0)) * .8;
+            double sv = (sm / sn + fLp + (epOn ? (eLast = epN ? epM / epN : eLast) : 0) + sbSmT / sn) * .8;
             if (epOn) { double q = std::fabs(sv); if (q > .75) sv = (sv < 0 ? -1 : 1) * (.75 + .25 * std::tanh((q - .75) / .25)); }
             obuf[oi++] = (float)(crushOn ? apuC.one(sv) : sv); if (oi == 4096) aflush();
         }
-        sm = 0; sn = 0; smF = 0; epM = 0; epN = 0;
+        sm = 0; sn = 0; smF = 0; epM = 0; epN = 0; sbSmT = 0;
     }
 }
 
