@@ -1,4 +1,4 @@
-# FlipNESWindows (FlipNES v2.0)
+# FlipNES for Windows
 
 A native Windows port of **FlipNES v1.95** (the single-file HTML/JavaScript NES emulator). It is not a wrapper around the web page: the
 emulation core was translated to C++17 and the front end is a plain Win32 application (menu bar, status bar, standard dialogs, tool
@@ -27,6 +27,7 @@ Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open
 | Famicom Disk System: drive model, disk audio, side swapping, FlipNES boot logo patch, save disk image | ported (needs your own `disksys.rom`) |
 | EPSM (YMF288: FM, SSG, rhythm) expansion audio, auto-detect | ported |
 | NTSC/PAL, bitcrush, MIDI view of the APU (to a Windows MIDI device), pulse sweep toggle | ported |
+| **MarioNES MIDI** (Audio > Output > MIDI output device): the sound scheme of MarioNES v1.5 through the Windows default MIDI synth (Microsoft GS Wavetable Synth): square 1/2 = GM program 80 Lead 1 (square), triangle = 74 Recorder, noise = 127 Gunshot, on MIDI channels 0-3, plain note on/off with no pitch bend or volume controller | new |
 | Cheats: Game Genie and hex codes, per-game list | ported (Tools > Cheats) |
 | TAS playback: FM2/FM3, BizHawk BK2, R08, input offset, power-on RAM patterns | ported (Tools > Movie) |
 | Display filters: Flipnote (dithered / solid / 3D) with all its settings, CRT scanlines, aperture grille, CRT composite, NTSC bleed, LCD grid, Game Boy, Virtual Boy, greyscale, sepia, soft | ported |
@@ -39,6 +40,60 @@ XInput gamepads (first = player 1, second = player 2) with a rebinding window, f
 
 **Not ported** (these exist only in the browser version): the built-in Web-Audio MIDI synths, the capture-card filter, the tile editor, the
 "extended view / full map" bypass screens, the per-colour palette editor, touch controls. (The hex and PPU viewers cover most of the editor's use.)
+
+## Study Box (Fukutake cassette learning system)
+
+FlipNES emulates the Famicom **Study Box** (1986), an add-on with a built-in cassette player: the tape carries lessons as audio *and* data,
+which the console reads back to draw screens while the narration plays. Very few emulators do this.
+
+What you need (neither is included): the Study Box **BIOS** (a 262144 byte `StudyBox.bin`, headerless or iNES mapper 186) and a **`.studybox` tape**
+(already-decoded page data plus the audio track; see the NESdev wiki "StudyBox file format").
+
+1. File > Load Study Box BIOS... (remembered for next time). 2. File > Open a `.studybox` file (or drag it in; a tape opened first starts as soon as the BIOS is loaded).
+3. Emulation > Study Box (tape): shows the page and tape time, rewinds, winds to the previous/next page, sets the tape audio level.
+
+Emulated: the BIOS cartridge (256 KB banked ROM, 16 KB + 32 KB banked RAM, CHR-RAM, four separate nametables), the drive's serial command interface,
+page seeking (`$00` restart page, `$01-$07` forward, `$41-$47` back, `$FF` next page), the 4800 bit/s tape bit stream with its 8-bit decoder and IRQ, and the
+tape's audio track mixed into the console sound (gated by `$4202.2`, muted while winding). Tape audio supports WAV and **FLAC** tracks; an Ogg or MP3 track
+still lets the lessons run, silently. Tape audio is only heard with the APU output mode (not the MIDI modes). Save states include the tape position.
+
+Honest limits: the drive is modelled from reverse-engineering notes (NESdev wiki, the `studybox.org.txt` analysis attached to Mesen issue #587), not from
+the real firmware, and **no real BIOS or tape was available for testing**. A few status bits are documented only as "unknown" (`$4201.4`, and the exact meaning of
+`$4201.5`), the tape runs continuously from power-on at real speed (as the BIOS appears to expect), and winding time between pages is a guess (32x). If a real tape
+misbehaves, that is where to look (`src/core_studybox.inl`, `sbWr` / `sbRd` / `sbCommand`).
+
+### Converting a cassette recording inside FlipNES (File > Study Box recording (.wav) converter)
+
+Record the tape to a stereo WAV (lesson data on the **right** channel, narration on the **left**, 44.1 kHz or better), then choose
+**File > Study Box recording (.wav) converter > Convert a .wav recording of a tape to .studybox...** (or just drop the `.wav` on the window, or open it with File > Open).
+Pick where to save the tape, wait for the progress window (about 15 s for a 30 minute tape), and answer Yes to open it straight away. The same submenu has:
+the data channel (automatic tries the right channel, then the left), **Store the narration as FLAC** (on by default; lossless, no ffmpeg needed; 4x smaller than WAV on the
+simulated test recording, and expect less on real speech than ffmpeg's `--flac` gets because the encoder here is a simple one) and the **page split length** (see "Known limits" below). If pages had read errors a `.report.txt` with one line per page is saved next to the tape.
+It is the same decoder as `tools/wav2studybox.py` (`src/wav2studybox.cpp`, byte-for-byte identical output; `python3 tests/test_wav2sb.py` checks that), with the narration
+taken from the other channel of the same file.
+
+### Converting a cassette recording from the command line: `tools/wav2studybox.py`
+
+If you have a recording of a real tape (stereo WAV, **lesson data on the right channel, narration on the left**, 44.1 kHz or better), convert it with
+
+    python3 tools/wav2studybox.py tape.wav                       # writes tape.studybox
+    python3 tools/wav2studybox.py tape.wav -o lesson1.studybox --flac    # narration stored as FLAC: ~5x smaller (needs ffmpeg)
+    python3 tools/wav2studybox.py tape.wav --report              # just decode and report
+
+It needs Python 3 + numpy. It finds the transitions in the data channel, follows tape-speed drift, locates each page (a long run of 0 bits, the ~2400 Hz lead-in,
+ended by a single 1 bit), decodes the 4800 bit/s MFM (each byte = a 0 start bit + 8 data bits), and writes the `.studybox` with sample-accurate page offsets and the
+left channel as the audio track. A swapped-channel recording is detected automatically; `--data-channel`, `--audio-channel`, `--audio-file` and `--leadin-bits` override things.
+It prints one line per page with its length and any MFM clock-rule errors; pages that hit an unreadable spot are marked CUT.
+
+Tested only on simulated recordings (`python3 tests/test_wav2studybox.py`, which also runs the result through the emulator): the six test pages decode byte-for-byte through
++-6% speed wobble, level drift, DC offset, hiss at 16% of the signal level and head-bandwidth smoothing, noise alone is refused, and it fails (as it should, with a report) at about
+30% noise. **It has not been run on a real Fukutake tape - none was available.** Known limits: a zero run looks the same whether it is lead-in or zero bytes inside a page,
+so pages are split at any run of at least `--leadin-bits` zero bits (default 1500 = 0.31 s) and zero bytes at the very end of a page are dropped; packet checksums are not verified;
+a damaged page is cut at the damage rather than repaired (record the tape again or merge from two passes by hand).
+
+Self-test (no BIOS needed): `extras/studybox_selftest/` holds a synthetic BIOS and tape generated by `tools/mkstudybox.py`. Load them as above: the screen turns **green**
+if banking, nametables, CHR-RAM and the whole cassette protocol (all seven drive commands, IRQ-driven reading, tape end, audio) behave, **red** if not.
+`g++ -std=c++17 -O2 -w tests/studybox.cpp src/nes_core.cpp -o /tmp/sbtest && /tmp/sbtest DIR` (DIR from `python3 tools/mkstudybox.py DIR --ffmpeg`) runs 22 checks.
 
 ## Accuracy checks (done on Linux, against the original JavaScript)
 
@@ -53,18 +108,19 @@ options. Also: ASan/UBSan clean, save-state round trip bit-exact on every mapper
 
 Not verified against the original: FDS and movie playback (no BIOS or movie files were available to compare), and the Windows front end
 itself, which could not be compiled in the environment this was written in (no Windows toolchain). It was syntax-checked against stubs and the
-build workflow is provided; if the compiler reports an error, it will be a small front-end one and the core is unaffected.
+build workflow is provided (the .wav converter dialog, `src/win/wavconv.cpp`, and its menu wiring are in the same state: syntax-checked against stubs only; the converter itself, `src/wav2studybox.cpp`, was built and tested on Linux); if the compiler reports an error, it will be a small front-end one and the core is unaffected.
 
 ## Layout
 
     src/nes.h, nes_core.cpp, core_*.inl, data_gen.inc   portable emulation core (data_gen.inc is generated from the original by tools/gen_data.py)
     src/win/                                              Win32 front end: main, tools (hex/PPU/cheats/video dialogs), video, audio (waveOut), input (keyboard + XInput), util (zip/PNG/GIF/ini)
+    src/wav2studybox.cpp/.h, src/win/wavconv.cpp          Study Box recording (.wav) -> .studybox converter (portable decoder + FLAC encoder) and its Windows dialogs
     ref/flipnes.js, ref/run_ref.js                        the original script and its headless runner (test oracle)
     tools/mkrom.py                                        6502 assembler + test ROM generator
     tests/                                                comparison, save-state, extras tests
 
 ## Default keys
 
-Pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start. Pad 2: W/A/S/D, F = B, G = A, R = Select, T = Start.
+Pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start. Pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select. Hold R to rewind.
 Ctrl+O open, Ctrl+R reset, Ctrl+Shift+R power cycle, Pause pause, F5/F7 quick save/load, Tab fast-forward, F11 full screen, F12 screenshot, F9 GIF,
-Ctrl+K cheats, Ctrl+H memory viewer, Ctrl+T PPU viewer, Ctrl+E tile editor (copy/paste tiles with Ctrl+C / Ctrl+V), Ctrl+D switch FDS disk side.
+Ctrl+K cheats, Ctrl+H memory viewer, Ctrl+T PPU viewer, Ctrl+E tile editor (copy/paste tiles with Ctrl+C / Ctrl+V), Ctrl+D switch FDS disk side. Study Box: File > Load Study Box BIOS, then open a .studybox tape.
