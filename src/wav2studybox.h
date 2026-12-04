@@ -29,6 +29,9 @@ typedef std::function<bool(double, const char*)> Progress;
 
 bool convert(const std::vector<uint8_t>& wav, const Options& opt, Result& res, Progress progress = nullptr);
 
+// Decodes every channel of a WAV file (PCM 8/16/24/32 bit or float) to floats in -1..1. Used by the WAV preparation code (tapeprep.cpp).
+bool readWavFloat(const std::vector<uint8_t>& wav, int& rate, std::vector<std::vector<float>>& channels, std::string& error);
+
 // Exposed for tests: mono 16-bit PCM -> FLAC file (fixed predictors + Rice coding, 4096-sample frames).
 std::vector<uint8_t> encodeFlac(const std::vector<int16_t>& pcm, int rate);
 

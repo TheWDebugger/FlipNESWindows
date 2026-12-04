@@ -253,6 +253,13 @@ static std::vector<uint8_t> wavBytes(const std::vector<int16_t>& pcm, int rate) 
     return o;
 }
 
+bool readWavFloat(const std::vector<uint8_t>& wavData, int& rate, std::vector<std::vector<float>>& channels, std::string& error) {
+    Wav w; if (!w.parse(wavData)) { error = w.error; return false; }
+    rate = w.rate; channels.assign((size_t)w.ch, std::vector<float>(w.frames));
+    for (int c = 0; c < w.ch; c++) for (size_t i = 0; i < w.frames; i++) channels[c][i] = w.at(c, i);
+    return true;
+}
+
 static std::string fmt(const char* f, ...) { char b[512]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return b; }
 
 bool convert(const std::vector<uint8_t>& wavData, const Options& opt, Result& res, Progress progress) {
