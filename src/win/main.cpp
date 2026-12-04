@@ -29,9 +29,9 @@ enum {
     IDM_OPEN = 100, IDM_EXIT, IDM_FDSBIOS, IDM_FDSPATCH, IDM_FDSSAVE, IDM_FDSEJECT, IDM_FDSFLIP, IDM_STATE_SAVEFILE, IDM_STATE_LOADFILE, IDM_QSAVE, IDM_QLOAD, IDM_SHOT, IDM_GIF,
     IDM_PAUSE, IDM_SOFT, IDM_HARD, IDM_REGION_NTSC, IDM_REGION_PAL, IDM_BY_SPR, IDM_BY_L8, IDM_SWEEP, IDM_BGPAUSE,
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
-    IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT,
+    IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_W2SBCH = 540,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -156,6 +156,7 @@ static void startAudio() { int lat = LATS[latSel]; if (!audio::start(48000, lat)
 static bool loadMovieData(const std::wstring& path);
 static bool openGame(const std::wstring& path);
 static void convertWavRecording(const std::wstring& wav) { std::wstring out; if (tools::convertWavFile(hMain, wav, out)) openGame(out); }
+static void prepareWavRecording(const std::wstring& wav) { std::wstring out; if (tools::prepareWavFile(hMain, wav, out)) convertWavRecording(out); }
 static std::wstring pendingFds;
 static bool loadFdsBios(const std::wstring& path, bool quiet) {
     std::vector<uint8_t> d; if (!readFile(path, d)) return false; if (d.size() == 8192 + 16) d.erase(d.begin(), d.begin() + 16);
@@ -226,7 +227,7 @@ static void sep(HMENU m) { AppendMenuW(m, MF_SEPARATOR, 0, nullptr); }
 static void buildMenu() {
     hMenu = CreateMenu();
     HMENU f = sub(hMenu, L"&File"); add(f, IDM_OPEN, L"&Open...\tCtrl+O"); hRecentMenu = sub(f, L"Recent &games"); sep(f);
-    add(f, IDM_SBBIOS, L"Load Study &Box BIOS..."); { HMENU cv = sub(f, L"Study Box &recording (.wav) converter"); add(cv, IDM_W2SB, L"&Convert a .wav recording of a tape to .studybox..."); sep(cv); add(cv, IDM_W2SBCH + 0, L"Data channel: automatic (right, then left)"); add(cv, IDM_W2SBCH + 1, L"Data channel: left (narration on the right)"); add(cv, IDM_W2SBCH + 2, L"Data channel: right (narration on the left)"); sep(cv); add(cv, IDM_W2SBFLAC, L"Store the narration as FLAC (much smaller file)"); add(cv, IDM_W2SBSPLIT, L"Page split length (lead-in bits)..."); } add(f, IDM_FDSBIOS, L"Load FDS &BIOS..."); AppendMenuW(f, MF_STRING, IDM_FDSPATCH, L"Use FlipNES logo on the FDS boot screen"); sep(f);
+    add(f, IDM_SBBIOS, L"Load Study &Box BIOS..."); { HMENU cv = sub(f, L"Study Box &recording (.wav) converter"); add(cv, IDM_W2SB, L"&Convert a .wav recording of a tape to .studybox..."); sep(cv); add(cv, IDM_W2SBCH + 0, L"Data channel: automatic (right, then left)"); add(cv, IDM_W2SBCH + 1, L"Data channel: left (narration on the right)"); add(cv, IDM_W2SBCH + 2, L"Data channel: right (narration on the left)"); sep(cv); add(cv, IDM_W2SBFLAC, L"Store the narration as FLAC (much smaller file)"); add(cv, IDM_W2SBSPLIT, L"Page split length (lead-in bits)..."); sep(cv); add(cv, IDM_TPREP, L"&Prepare a .wav for the converter..."); { HMENU ps = sub(cv, L"Prepare settings"); add(ps, IDM_TPMODE + 0, L"Mode: automatic (fix a recording if a tape signal is found, else build a tape)"); add(ps, IDM_TPMODE + 1, L"Mode: always fix a recording"); add(ps, IDM_TPMODE + 2, L"Mode: always build a tape from a sound"); sep(ps); add(ps, IDM_TPCH + 0, L"Recording data channel: automatic"); add(ps, IDM_TPCH + 1, L"Recording data channel: left"); add(ps, IDM_TPCH + 2, L"Recording data channel: right"); sep(ps); add(ps, IDM_TPLEVEL, L"Fix: level the data channel"); add(ps, IDM_TPEACH, L"Build: play the narration at the start of every page (off: once)"); add(ps, IDM_TPOWN, L"Build: take the pages from my own files (asked each time)"); add(ps, IDM_TPGAP, L"Build: gap between pages..."); add(ps, IDM_TPPAGES, L"Build: number of self-test pages..."); } } add(f, IDM_FDSBIOS, L"Load FDS &BIOS..."); AppendMenuW(f, MF_STRING, IDM_FDSPATCH, L"Use FlipNES logo on the FDS boot screen"); sep(f);
     hSaveMenu = sub(f, L"&Save state"); hLoadMenu = sub(f, L"&Load state"); HMENU ss = sub(f, L"Select s&lot");
     for (int i = 0; i < NSLOTS; i++) { add(hSaveMenu, IDM_SAVESLOT + i, L"Slot"); add(hLoadMenu, IDM_LOADSLOT + i, L"Slot"); wchar_t b[16]; _snwprintf(b, 16, L"Slot %d", i + 1); add(ss, IDM_SELSLOT + i, b); }
     sep(hSaveMenu); add(hSaveMenu, IDM_STATE_SAVEFILE, L"To file..."); sep(hLoadMenu); add(hLoadMenu, IDM_STATE_LOADFILE, L"From file...");
@@ -266,13 +267,13 @@ static void updateMenus() {
     if (recent.empty()) { AppendMenuW(hRecentMenu, MF_STRING | MF_GRAYED, 0, L"(none)"); } else for (size_t i = 0; i < recent.size(); i++) { std::wstring t = L"&" + std::to_wstring((i + 1) % 10) + L"  " + baseName(recent[i], true); AppendMenuW(hRecentMenu, MF_STRING, IDM_RECENT + (UINT)i, t.c_str()); }
     for (int i = 0; i < NSLOTS; i++) { std::wstring l = slotLabel(i + 1); ModifyMenuW(hSaveMenu, IDM_SAVESLOT + i, MF_BYCOMMAND | MF_STRING, IDM_SAVESLOT + i, l.c_str()); ModifyMenuW(hLoadMenu, IDM_LOADSLOT + i, MF_BYCOMMAND | MF_STRING, IDM_LOADSLOT + i, l.c_str()); }
     checkRange(IDM_SELSLOT, NSLOTS, slotSel - 1); checkRange(IDM_SPEED, 6, speedSel); checkRange(IDM_VOL, 5, volSel); checkRange(IDM_LAT, 4, latSel); checkRange(IDM_SCALE + 1, SCALES, scaleSel - 1); checkRange(IDM_ASPECT, 3, aspectSel); checkRange(IDM_OVERSCAN, 3, overscanSel); checkRange(IDM_FILTER, filterCount(), filterIdx);
-    { int wc = cfg.geti("w2s_channel", -1); checkRange(IDM_W2SBCH, 3, wc + 1); } checkRange(IDM_REWIND, 5, rewSel); checkRange(IDM_EPSM, 3, cfg.geti("epsm", 0)); checkRange(IDM_EPSMVOL, 2, cfg.geti("epsm_vol", 1) - 1); checkRange(IDM_TASRAM, 3, cfg.geti("tas_ram", 0)); checkRange(IDM_GIFSKIP + 1, 4, gifSkip - 1);
+    { int wc = cfg.geti("w2s_channel", -1); checkRange(IDM_W2SBCH, 3, wc + 1); checkRange(IDM_TPMODE, 3, cfg.geti("tp_mode", 0)); checkRange(IDM_TPCH, 3, cfg.geti("tp_channel", -1) + 1); } checkRange(IDM_REWIND, 5, rewSel); checkRange(IDM_EPSM, 3, cfg.geti("epsm", 0)); checkRange(IDM_EPSMVOL, 2, cfg.geti("epsm_vol", 1) - 1); checkRange(IDM_TASRAM, 3, cfg.geti("tas_ram", 0)); checkRange(IDM_GIFSKIP + 1, 4, gifSkip - 1);
     int ps = 0; for (size_t i = 0; i < palIds.size(); i++) if (palIds[i] == palId) ps = (int)i; checkRange(IDM_PAL, (int)palIds.size(), ps);
     CheckMenuItem(hMenu, IDM_OUTPUT + 0, MF_BYCOMMAND | (outSel == 0 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 2, MF_BYCOMMAND | (outSel == 2 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 3, MF_BYCOMMAND | (outSel == 3 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_OUTPUT + 4, MF_BYCOMMAND | (outSel == 4 ? MF_CHECKED : MF_UNCHECKED));
     for (int i = 0; i < 16; i++) CheckMenuItem(hMenu, IDM_MIDI + i, MF_BYCOMMAND | (outSel == 1 && midiDev + 1 == i ? MF_CHECKED : MF_UNCHECKED));
     CheckMenuItem(hMenu, IDM_PAUSE, MF_BYCOMMAND | (nes::paused ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_REGION_NTSC, MF_BYCOMMAND | (nes::reg == 0 ? MF_CHECKED : MF_UNCHECKED)); CheckMenuItem(hMenu, IDM_REGION_PAL, MF_BYCOMMAND | (nes::reg == 1 ? MF_CHECKED : MF_UNCHECKED));
     auto chk = [&](UINT id, bool on) { CheckMenuItem(hMenu, id, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED)); };
-    chk(IDM_BY_SPR, cfg.geti("by_spr", 0)); chk(IDM_BY_L8, cfg.geti("by_l8", 0)); chk(IDM_SWEEP, cfg.geti("sweep", 1)); chk(IDM_BGPAUSE, cfg.geti("bg_pause", 1)); chk(IDM_OPPOSITES, input::allowOpposites); chk(IDM_INTSCALE, cfg.geti("int_scale", 0)); chk(IDM_BILINEAR, cfg.geti("bilinear", 0)); chk(IDM_SHOWFPS, fpsShow); chk(IDM_FDSPATCH, cfg.geti("fds_patch", 1)); chk(IDM_W2SBFLAC, cfg.geti("w2s_flac", 1)); chk(IDM_GIF, gif.open); chk(IDM_FULLSCREEN, fullscreen);
+    chk(IDM_BY_SPR, cfg.geti("by_spr", 0)); chk(IDM_BY_L8, cfg.geti("by_l8", 0)); chk(IDM_SWEEP, cfg.geti("sweep", 1)); chk(IDM_BGPAUSE, cfg.geti("bg_pause", 1)); chk(IDM_OPPOSITES, input::allowOpposites); chk(IDM_INTSCALE, cfg.geti("int_scale", 0)); chk(IDM_BILINEAR, cfg.geti("bilinear", 0)); chk(IDM_SHOWFPS, fpsShow); chk(IDM_FDSPATCH, cfg.geti("fds_patch", 1)); chk(IDM_W2SBFLAC, cfg.geti("w2s_flac", 1)); chk(IDM_TPLEVEL, cfg.geti("tp_level", 1)); chk(IDM_TPEACH, cfg.geti("tp_each", 1)); chk(IDM_TPOWN, cfg.geti("tp_own", 0)); chk(IDM_GIF, gif.open); chk(IDM_FULLSCREEN, fullscreen);
     // FDS submenu is rebuilt each time
     while (GetMenuItemCount(hFdsMenu) > 0) DeleteMenu(hFdsMenu, 0, MF_BYPOSITION);
     bool fds = nes::fdsIsActive(); AppendMenuW(hFdsMenu, MF_STRING | (fds ? 0 : MF_GRAYED), IDM_FDSEJECT, L"Eject disk"); AppendMenuW(hFdsMenu, MF_STRING | (fds ? 0 : MF_GRAYED), IDM_FDSFLIP, L"Switch to the next disk side\tCtrl+D");
@@ -337,6 +338,8 @@ static void doCommand(int id) {
     if (id >= IDM_REWIND && id < IDM_REWIND + 5) { rewSel = id - IDM_REWIND; rewinder::setLimitSeconds(REWINDS[rewSel]); setStatus(rewSel ? L"Rewind on: hold R to go back." : L"Rewind off."); return; }
     if (id >= IDM_GIFSKIP + 1 && id <= IDM_GIFSKIP + 4) { gifSkip = id - IDM_GIFSKIP; return; }
     if (id >= IDM_FDSSIDE && id < IDM_FDSSIDE + 16) { fdsInsert(id - IDM_FDSSIDE); return; }
+    if (id >= IDM_TPMODE && id < IDM_TPMODE + 3) { cfg.set("tp_mode", (int)(id - IDM_TPMODE)); return; }
+    if (id >= IDM_TPCH && id < IDM_TPCH + 3) { cfg.set("tp_channel", (int)(id - IDM_TPCH) - 1); return; }
     if (id >= IDM_W2SBCH && id < IDM_W2SBCH + 3) { cfg.set("w2s_channel", (int)(id - IDM_W2SBCH) - 1); return; }
     if (id >= IDM_SBVOL && id < IDM_SBVOL + 4) { cfg.set("sb_vol", SBVOLS[id - IDM_SBVOL]); nes::sbSetVolume(SBVOLS[id - IDM_SBVOL] / 100.0); return; }
     std::wstring p;
@@ -346,6 +349,12 @@ static void doCommand(int id) {
         case IDM_FDSBIOS: if (pickFile(false, L"FDS BIOS (disksys.rom)\0*.rom;*.bin;*.nes\0All files\0*.*\0", L"rom", p)) if (loadFdsBios(p, false) && !pendingFds.empty()) { std::wstring q = pendingFds; pendingFds.clear(); openGame(q); } break;
         case IDM_SBBIOS: if (pickFile(false, L"Study Box BIOS (StudyBox.bin)\0*.bin;*.rom;*.nes\0All files\0*.*\0", L"bin", p)) if (loadStudyBios(p, false) && !pendingStudy.empty()) { std::wstring q = pendingStudy; pendingStudy.clear(); openGame(q); } break;
         case IDM_W2SB: if (pickFile(false, L"Study Box tape recording (*.wav)\0*.wav\0All files\0*.*\0", L"wav", p)) convertWavRecording(p); break;
+        case IDM_TPREP: if (pickFile(false, L"Sound or tape recording (*.wav)\0*.wav\0All files\0*.*\0", L"wav", p)) prepareWavRecording(p); break;
+        case IDM_TPLEVEL: cfg.set("tp_level", cfg.geti("tp_level", 1) ? 0 : 1); break;
+        case IDM_TPEACH: cfg.set("tp_each", cfg.geti("tp_each", 1) ? 0 : 1); break;
+        case IDM_TPOWN: cfg.set("tp_own", cfg.geti("tp_own", 0) ? 0 : 1); break;
+        case IDM_TPGAP: { double v = cfg.getd("tp_gap", 0.25); if (tools::promptNumber(hMain, L"Gap between pages", L"Seconds of silence between two pages when a tape is built:", v)) cfg.setd("tp_gap", std::max(0.0, std::min(30.0, v))); } break;
+        case IDM_TPPAGES: { double v = cfg.geti("tp_pages", 6); if (tools::promptNumber(hMain, L"Self-test pages", L"How many self-test pages to put on a built tape (the synthetic test BIOS reads 6, at most 12):", v)) cfg.set("tp_pages", (int)std::max(1.0, std::min(12.0, v))); } break;
         case IDM_W2SBFLAC: cfg.set("w2s_flac", cfg.geti("w2s_flac", 1) ? 0 : 1); break;
         case IDM_W2SBSPLIT: { double v = cfg.getd("w2s_split", 1500); if (tools::promptNumber(hMain, L"Page split length", L"A run of at least this many 0 bits (4800 per second) starts a new page. Raise it if pages come out too short, lower it if separate pages are merged:", v)) cfg.set("w2s_split", (int)std::max(50.0, std::min(100000.0, v))); } break;
         case IDM_SBREWIND: if (nes::sbIsActive()) { nes::sbRewindTape(); setStatus(L"Tape rewound to the start."); } break;
