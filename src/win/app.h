@@ -21,6 +21,7 @@ void showPpu(HWND owner);
 void showTiles(HWND owner);
 void showCheats(HWND owner);
 void showVideoSettings(HWND owner);
+bool prepareWavFile(HWND owner, const std::wstring& wavPath, std::wstring& outPath);   // fix a recording / build a tape from a sound; true = convert the prepared .wav now
 bool convertWavFile(HWND owner, const std::wstring& wavPath, std::wstring& outPath);   // Study Box recording -> .studybox; true = open the result now
 void romChanged();                 // load the cheat list of the new game
 void tick();                       // once per emulated frame
