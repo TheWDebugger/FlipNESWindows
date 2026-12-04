@@ -1,4 +1,4 @@
-# FlipNESWindows
+# FlipNES for Windows
 
 A native Windows port of **FlipNES v1.95** (the single-file HTML/JavaScript NES emulator). It is not a wrapper around the web page: the
 emulation core was translated to C++17 and the front end is a plain Win32 application (menu bar, status bar, standard dialogs, tool
@@ -72,6 +72,16 @@ simulated test recording, and expect less on real speech than ffmpeg's `--flac` 
 It is the same decoder as `tools/wav2studybox.py` (`src/wav2studybox.cpp`, byte-for-byte identical output; `python3 tests/test_wav2sb.py` checks that), with the narration
 taken from the other channel of the same file.
 
+#### Preparing a .wav for the converter (same submenu: "Prepare a .wav for the converter...")
+
+The converter wants a stereo recording with the lesson data (4800 bit/s, 2400 Hz lead-in tone) on the right channel and the narration on the left. This item gets a file into that shape:
+
+- **Fix a recording**: data on the left or in a mono file is moved to the right, the data channel is levelled to a 90% peak, and rates below 44.1 kHz are resampled up to 44.1 kHz (higher rates are left alone). The other channel stays the narration.
+- **Build a tape from a sound**: any sound becomes the narration on the left, and a generated data channel with pages is written on the right. The pages are the self-test pages of the synthetic test BIOS (`tools/mkstudybox.py`), or your own files if you turn on "Build: take the pages from my own files" (one file per page, taken in name order). The narration plays at the start of every page, or once at the start of the tape.
+
+Mode **automatic** fixes a recording when a lead-in tone is found on either channel and builds a tape otherwise; the **Prepare settings** submenu forces either mode, picks the data channel and sets the page gap and the number of self-test pages. If the result would contain no tape signal, nothing is saved and you are told why. After saving it offers to run the converter on the new file. A built tape with self-test pages only does something with the synthetic test BIOS: this program does not know the packet format of real Study Box lessons, so own page files have to carry it. A page that ends in zero bytes may lose them in the converter (they look like the silence after the page).
+`src/tapeprep.cpp` holds the logic and `python3 tests/test_tapeprep.py` tests it.
+
 ### Converting a cassette recording from the command line: `tools/wav2studybox.py`
 
 If you have a recording of a real tape (stereo WAV, **lesson data on the right channel, narration on the left**, 44.1 kHz or better), convert it with
@@ -108,13 +118,14 @@ options. Also: ASan/UBSan clean, save-state round trip bit-exact on every mapper
 
 Not verified against the original: FDS and movie playback (no BIOS or movie files were available to compare), and the Windows front end
 itself, which could not be compiled in the environment this was written in (no Windows toolchain). It was syntax-checked against stubs and the
-build workflow is provided (the .wav converter dialog, `src/win/wavconv.cpp`, and its menu wiring are in the same state: syntax-checked against stubs only; the converter itself, `src/wav2studybox.cpp`, was built and tested on Linux); if the compiler reports an error, it will be a small front-end one and the core is unaffected.
+build workflow is provided (the .wav converter and prepare dialogs, `src/win/wavconv.cpp`, and their menu wiring are in the same state: syntax-checked against stubs only; the converter itself, `src/wav2studybox.cpp`, was built and tested on Linux); if the compiler reports an error, it will be a small front-end one and the core is unaffected.
 
 ## Layout
 
     src/nes.h, nes_core.cpp, core_*.inl, data_gen.inc   portable emulation core (data_gen.inc is generated from the original by tools/gen_data.py)
     src/win/                                              Win32 front end: main, tools (hex/PPU/cheats/video dialogs), video, audio (waveOut), input (keyboard + XInput), util (zip/PNG/GIF/ini)
     src/wav2studybox.cpp/.h, src/win/wavconv.cpp          Study Box recording (.wav) -> .studybox converter (portable decoder + FLAC encoder) and its Windows dialogs
+    src/tapeprep.cpp/.h                                   .wav preparation for the converter: fix a recording / build a tape from a sound (portable)
     ref/flipnes.js, ref/run_ref.js                        the original script and its headless runner (test oracle)
     tools/mkrom.py                                        6502 assembler + test ROM generator
     tests/                                                comparison, save-state, extras tests
