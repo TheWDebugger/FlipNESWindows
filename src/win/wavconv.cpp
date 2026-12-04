@@ -84,7 +84,7 @@ bool naturalLess(const std::wstring& a, const std::wstring& b) {
 // choose several files; each becomes one page of the tape, in name order
 bool pickPageFiles(HWND owner, std::vector<std::vector<uint8_t>>& pages) {
     std::vector<wchar_t> buf(65536, 0); OPENFILENAMEW of = {sizeof of}; of.hwndOwner = owner; of.lpstrFilter = L"Page files (*.*)\0*.*\0"; of.lpstrFile = buf.data(); of.nMaxFile = (DWORD)buf.size();
-    of.lpstrTitle = L"Choose the page files (one file per page, taken in name order)"; of.Flags = OFN_ALLOWMULTIPLE | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    of.lpstrTitle = L"Choose the page files (one file per page, taken in name order)"; of.Flags = OFN_ALLOWMULTISELECT | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (!GetOpenFileNameW(&of)) return false;
     std::vector<std::wstring> parts; for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1) parts.push_back(p);
     std::vector<std::wstring> files; if (parts.size() == 1) files.push_back(parts[0]); else for (size_t i = 1; i < parts.size(); i++) files.push_back(parts[0] + L"\\" + parts[i]);
