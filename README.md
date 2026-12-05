@@ -44,7 +44,7 @@ XInput gamepads (first = player 1, second = player 2) with a rebinding window, f
 
 ## Supported mappers
 
-Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (and 35/209/211 run on the 90 code, 155 on the MMC1 code).
+Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (35/209/211 run on the 90 code, 155 on the MMC1 code, 213 on the 58 code).
 `.fds` disks (mapper 20) and the Study Box (186) have their own sections.
 
 Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from each mapper's registers):
@@ -61,11 +61,12 @@ Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from e
 | Irem, Jaleco, Bandai | 32 (G-101), 65 (H3001), 18 (SS88006), 16, 153, 159 (FCG / LZ93D50 with the 24C01/24C02 EEPROM, saved in the `.sav`) |
 | Tengen RAMBO-1 | 64, 158 |
 | Other | 40, 42, 50 (SMB2j pirate conversions, with their IRQs), 112 (Asder) |
-| MMC3 look-alikes (share the MMC3 core) | 47, 74, 118 (TxSROM), 119 (TQROM), 189, 192, 194, 195, 250 |
+| MMC3 look-alikes (share the MMC3 core) | 12, 44, 45, 47, 52, 74, 115, 118 (TxSROM), 119 (TQROM), 189, 191, 192, 194, 195, 205, 245, 250 |
+| Second batch (`src/core_gmap3.inl`) | 28 (Action 53), 29, 39, 41, 59, 81, 91, 117, 143, 149, 156, 171, 193, 216, 227, 228, 231, 246; 213 runs as 58 |
 
-**Not supported** (loading shows "Mapper N is not supported"): 6, 8, 12, 14-15, 17, 27-29, 36-37, 39, 41, 43-45, 49, 51-57, 59-60, 62, 81, 83-84, 91, 98-106, 108-111, 114-117, 120-132, 134-139, 141-143, 147, 149-151, 156-157, 160-176, 178-179, 181-183, 187-188, 190-191, 193, 196-199, 204-205, 208, 213-224, 227-228, 230-231, 233-239, 243-249, 251-254. NES 2.0 mappers above 255 are not supported either.
+**Not supported** (loading shows "Mapper N is not supported"): 6, 8, 14-15, 17, 27, 36-37, 43, 49, 51, 53-57, 60, 62, 83-84, 98-106, 108-111, 114, 116, 120-132, 134-139, 141-142, 147, 150-151, 157, 160-170, 172-176, 178-179, 181-183, 187-188, 190, 196-199, 204, 208, 214-215, 217-224, 230, 233-239, 243-244, 247-249, 251-254. NES 2.0 mappers above 255 are not supported either.
 Most of these are obscure unlicensed boards, multicart ASICs that need a reset counter or a protection chip, or boards whose behaviour I could not
-reproduce from memory with confidence (for example 28 Action 53, 45/49/52 MMC3 multicarts, 83, 91, 105, 116, 117, 142, 163, 164, 187, 221, 228, 235, 236, 253).
+reproduce from memory with confidence (for example 14, 15, 36, 37, 43, 49, 51, 83, 105, 111, 116, 136-139, 141, 147, 150, 163-165, 187, 208, 234-239, 243, 252-254).
 
 How reliable is it? Banking, mirroring and IRQ behaviour of every mapper above is covered by `tests/mappers.cpp` (a synthetic ROM whose banks are numbered, driven
 by the register sequences from the NESdev wiki, plus a garbage-write smoke run of every mapper under AddressSanitizer / UBSan, a save-state round trip, and random 6502 code
