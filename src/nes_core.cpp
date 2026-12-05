@@ -16,6 +16,7 @@
 #include "core_gmap.inl"
 #include "core_gaudio.inl"
 #include "core_gmap2.inl"
+#include "core_gmap3.inl"
 #include "core_studybox.inl"
 #include "core_ppu.inl"
 #include "core_cpu.inl"
