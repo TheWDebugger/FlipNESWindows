@@ -2,14 +2,15 @@
 // CPU reads (gRd), per-cycle IRQ counters (gCycle), power-on state (gReset) and the loader hook (gSetup).
 namespace nes {
 
-static void gUpd3(); static void gWr3(int a, int d); static int gRd3(int a);   // mappers added in core_gmap3.inl
-static const int G_MMC3CLONES[] = {12, 44, 45, 47, 52, 74, 115, 118, 119, 189, 191, 192, 194, 195, 205, 245, 250};
+static void gUpd3(); static void gWr3(int a, int d); static int gRd3(int a); static void g234(int a, int v); static void gSoftReset();   // mappers added in core_gmap3.inl
+static const int G_MMC3CLONES[] = {12, 44, 45, 47, 49, 52, 74, 115, 118, 119, 189, 191, 192, 194, 195, 205, 245, 250};
 static bool gIsMmc3Clone() { for (int m : G_MMC3CLONES) if (m == mapper) return true; return false; }
 static void gInitSup() {
     static const int L[] = {7, 9, 10, 11, 13, 16, 18, 19, 21, 22, 23, 24, 25, 26, 30, 31, 32, 33, 34, 38, 40, 42, 46, 47, 48, 50, 58, 61, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
         80, 82, 85, 86, 87, 88, 89, 92, 93, 94, 95, 96, 97, 107, 112, 113, 118, 119, 133, 140, 144, 145, 146, 148, 152, 153, 154, 158, 159, 177, 180, 184, 185, 189, 192, 194, 195, 200, 201, 202, 203,
         206, 207, 210, 212, 225, 226, 229, 232, 240, 241, 242, 250, 255,
-        12, 28, 29, 39, 41, 44, 45, 52, 59, 81, 91, 115, 117, 143, 149, 156, 171, 191, 193, 205, 216, 227, 228, 231, 245, 246};
+        12, 28, 29, 39, 41, 44, 45, 52, 59, 81, 91, 115, 117, 143, 149, 156, 171, 191, 193, 205, 216, 227, 228, 231, 245, 246,
+        6, 8, 15, 17, 49, 60, 108, 111, 125, 179, 188, 214, 230, 233, 234, 244};
     for (int m : L) gSup[m] = true;
 }
 
@@ -25,6 +26,7 @@ static void gm3Upd() {
                cm = 0xff ^ ((r0 & 0x40) << 1); cbase = (((r0 >> 3) & 4) | ((r0 >> 1) & 2) | ((r0 >> 6) & (r0 >> 4) & 1)) << 7; break; }
     case 205: { int blk = g.r[0] & 3; pm = blk & 2 ? 0x0f : 0x1f; pbase = blk << 4; cm = blk & 2 ? 0x7f : 0xff; cbase = blk << 7; break; }
     case 115: cbase = (g.r[1] & 1) << 8; break;
+    case 49: pm = 0x0f; pbase = (g.r[0] & 0xc0) >> 2; cm = 0x7f; cbase = (g.r[0] & 0xc0) << 1; break;
     case 245: pm = 0x3f; pbase = (R[0] & 2) << 5; break;
     case 191: cm = 0x7f; break;
     case 118: cm = 0x7f; break;
@@ -48,6 +50,7 @@ static void gm3Upd() {
         if (mapper == 118 && i < 4) g.n[i] = -(1 + (raw >> 7 & 1));
     }
     if (mapper == 189) gp32(g.r[20]);
+    if (mapper == 49 && !(g.r[0] & 1)) gp32((g.r[0] >> 4 & 3) + (g.r[0] >> 6 & 3) * 4);
     if (mapper == 115 && (g.r[0] & 0x80)) { if (g.r[0] & 0x20) gp32((g.r[0] & 15) >> 1); else { gp16(0, g.r[0] & 15); gp16(2, g.r[0] & 15); } }
 }
 static void gm3Wr(int a, int d) {
@@ -60,6 +63,7 @@ static void gm3Wr(int a, int d) {
         if (mapper == 52) { if (!g.r[1]) { g.r[0] = d; g.r[1] = d & 0x80 ? 1 : 0; } gm3Upd(); return; }
         if (mapper == 115) { if (!(a & 1)) g.r[0] = d; else g.r[1] = d; gm3Upd(); return; }
         if (mapper == 205) { g.r[0] = d & 3; gm3Upd(); return; }
+        if (mapper == 49) { g.r[0] = d; gm3Upd(); return; }
     }
     if (mapper == 44 && a >= 0x8000 && (a & 0xe001) == 0xa001) { g.r[0] = d & 7; }
     if (a < 0x8000) return;
@@ -234,7 +238,7 @@ static int gPeek(int a) {
 }
 static int gRd(int a) {
     Gs& g = gs;
-    if (a >= 0x8000) { int o = g.p[a >> 12 & 7]; return o < 0 ? bus : PRG(o + (a & 0xfff)); }
+    if (a >= 0x8000) { int o = g.p[a >> 12 & 7]; int v = o < 0 ? bus : PRG(o + (a & 0xfff)); if (mapper == 234 && a >= 0xff80) g234(a, v); return v; }
     if (a >= 0x6000) {
         if (g.p6 >= 0) return PRG(g.p6 + (a & 0x1fff));
         if (mapper == 16 || mapper == 159) return (bus & 0xef) | g.ee[4] << 4;
@@ -503,6 +507,7 @@ static void gCycle() {
         }
         break;
     case 40: case 50: if (g.irqEn && ++g.irqCnt == 4096) { irq = 1; g.irqEn = 0; } break;
+    case 6: case 17: if (g.irqEn) { g.irqCnt = (g.irqCnt + 1) & 0xffff; if (!g.irqCnt) { irq = 1; g.irqEn = 0; } } break;
     case 42: if (g.irqEn) { g.irqCnt = (g.irqCnt + 1) & 0x7fff; irq = (g.irqCnt & 0x6000) == 0x6000; } break;
     case 64: case 158: if (g.irqCtl & 1) { g.irqPre = (g.irqPre + 1) & 3; if (!g.irqPre) mmcClk(); } break;
     }
@@ -514,7 +519,7 @@ static void gReset() {
     memset(&gs, 0, sizeof gs); gs.wen = 1; gs.p6 = -1; gs.lat[0] = gs.lat[1] = 1; gAo = 0;
     switch (mapper) {
     case 16: case 159: gs.wen = 0; gs.ee[7] = mapper == 159 ? 1 : 2; gs.ee[4] = 1; break;
-    case 38: case 40: case 42: case 46: case 47: case 50: case 85: case 86: case 87: case 140: case 184: case 45: case 52: case 115: case 205: case 91: case 193: case 41: gs.wen = 0; break;
+    case 38: case 40: case 42: case 46: case 47: case 50: case 85: case 86: case 87: case 140: case 184: case 45: case 49: case 52: case 115: case 205: case 91: case 193: case 41: gs.wen = 0; break;
     case 31: gs.r[7] = -1; break;
     case 185: gs.r[1] = 1; break;
     case 19: { int b = gHdrMir == 0 ? 0 : 1; for (int i = 0; i < 4; i++) gs.r[11 + i] = 0xe0 | (gHdrMir == 0 ? (i & 1) : (i >> 1)); (void)b; break; }
@@ -522,6 +527,9 @@ static void gReset() {
     case 28: gs.r[2] = 0x3f; gs.r[3] = 0xff; break;
     case 117: gs.r[3] = -1; break;
     case 246: gs.r[3] = -1; break;
+    case 17: gs.r[3] = -1; break;
+    case 230: gs.r[1] = 1; break;
+    case 108: case 125: case 111: gs.wen = 0; break;
     }
     gmir(gHdrMir); if (mapper == 156) gmir(2); gUpd();
 }
@@ -531,7 +539,7 @@ static void gSetup(const u8* d, bool n2, int mp) {
     gSub = n2 ? d[8] >> 4 : 0; gHdrFour = (d[6] & 8) != 0; gHdrMir = gHdrFour ? 4 : ((d[6] & 1) ? 0 : 1);
     gLatch = (mp == 9 || mp == 10);
     if (chrRam) {
-        size_t sz = 8192; if (mp == 13) sz = 16384; else if (mp == 30 || mp == 96 || mp == 28 || mp == 29) sz = 32768;
+        size_t sz = 8192; if (mp == 13) sz = 16384; else if (mp == 30 || mp == 96 || mp == 28 || mp == 29 || mp == 6 || mp == 8 || mp == 17 || mp == 111) sz = 32768;
         if (n2 && (d[11] & 15)) sz = std::max<size_t>(sz, (size_t)64 << (d[11] & 15));
         chr.assign(sz, 0);
     } else {
@@ -542,7 +550,7 @@ static void gSetup(const u8* d, bool n2, int mp) {
     if (n2) { size_t a = (d[10] & 15) ? ((size_t)64 << (d[10] & 15)) : 0, b = (d[10] >> 4) ? ((size_t)64 << (d[10] >> 4)) : 0; if (a + b > ws) ws = std::min<size_t>(a + b, 1u << 20); }
     sram.assign(ws, 0); hasRam = 1;
     if (mp == 16) { sram.assign(256, 0); hasBattery = true; } else if (mp == 159) { sram.assign(128, 0); hasBattery = true; }
-    gCycOn = false; static const int CY[] = {16, 18, 19, 21, 22, 23, 24, 25, 26, 40, 42, 50, 64, 65, 67, 69, 73, 85, 153, 158, 159};
+    gCycOn = false; static const int CY[] = {6, 17, 16, 18, 19, 21, 22, 23, 24, 25, 26, 40, 42, 50, 64, 65, 67, 69, 73, 85, 153, 158, 159};
     for (int m : CY) if (m == mp) gCycOn = true;
 }
 
