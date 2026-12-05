@@ -24,6 +24,7 @@ Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open
 |---|---|
 | CPU (all official + unofficial opcodes, bus-cycle accurate, interrupt polling, DMA/DMC conflicts), PPU (dot-accurate, sprite evaluation quirks, open bus), APU (all channels, DMC, frame counter) | ported 1:1 |
 | Mappers 0, 1 (MMC1), 2, 3, 4 (MMC3), 5 (MMC5 with ExRAM/split/PCM/pulses), 63, 90 (J.Y. Company) | ported |
+| **More mappers** (generic engine, `src/core_gmap*.inl`, `src/core_gaudio.inl`): see "Supported mappers" below | new, tested with synthetic ROMs only |
 | Famicom Disk System: drive model, disk audio, side swapping, FlipNES boot logo patch, save disk image | ported (needs your own `disksys.rom`) |
 | EPSM (YMF288: FM, SSG, rhythm) expansion audio, auto-detect | ported |
 | NTSC/PAL, bitcrush, MIDI view of the APU (to a Windows MIDI device), pulse sweep toggle | ported |
@@ -40,6 +41,39 @@ XInput gamepads (first = player 1, second = player 2) with a rebinding window, f
 
 **Not ported** (these exist only in the browser version): the built-in Web-Audio MIDI synths, the capture-card filter, the tile editor, the
 "extended view / full map" bypass screens, the per-colour palette editor, touch controls. (The hex and PPU viewers cover most of the editor's use.)
+
+## Supported mappers
+
+Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (and 35/209/211 run on the 90 code, 155 on the MMC1 code).
+`.fds` disks (mapper 20) and the Study Box (186) have their own sections.
+
+Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from each mapper's registers):
+
+| Family | Mappers |
+|---|---|
+| Discrete logic / simple latches | 7, 11, 13, 30, 31, 34 (BNROM and NINA-001), 38, 66, 70, 71, 72, 77, 78, 79, 86, 87, 89, 92, 93, 94, 96, 97, 107, 113, 133, 140, 144, 145, 146, 148, 152, 177, 180, 184, 185, 232, 240, 241 |
+| Multicarts (address latch) | 46, 58, 61, 200, 201, 202, 203, 212, 225, 226, 229, 242, 255 |
+| Nintendo MMC2 / MMC4 | 9, 10 (CHR latches) |
+| Konami | 21, 22, 23, 25 (VRC2/VRC4, all pin layouts, IRQ), 24, 26 (VRC6 with its 3 sound channels), 73 (VRC3), 75 (VRC1), 85 (VRC7 with FM sound) |
+| Namco | 19 (Namco 129/163 with up to 8 wavetable channels and IRQ), 210 (175/340), 76, 88, 95, 154, 206 (108 family) |
+| Sunsoft | 67 (Sunsoft 3), 68 (Sunsoft 4, ROM nametables), 69 (FME-7 / 5B with its 3 tone channels, noise and envelope), 89, 93 |
+| Taito | 33, 48 (TC0190, mapper 48 with IRQ), 80, 207, 82 (X1-005 / X1-017) |
+| Irem, Jaleco, Bandai | 32 (G-101), 65 (H3001), 18 (SS88006), 16, 153, 159 (FCG / LZ93D50 with the 24C01/24C02 EEPROM, saved in the `.sav`) |
+| Tengen RAMBO-1 | 64, 158 |
+| Other | 40, 42, 50 (SMB2j pirate conversions, with their IRQs), 112 (Asder) |
+| MMC3 look-alikes (share the MMC3 core) | 47, 74, 118 (TxSROM), 119 (TQROM), 189, 192, 194, 195, 250 |
+
+**Not supported** (loading shows "Mapper N is not supported"): 6, 8, 12, 14-15, 17, 27-29, 36-37, 39, 41, 43-45, 49, 51-57, 59-60, 62, 81, 83-84, 91, 98-106, 108-111, 114-117, 120-132, 134-139, 141-143, 147, 149-151, 156-157, 160-176, 178-179, 181-183, 187-188, 190-191, 193, 196-199, 204-205, 208, 213-224, 227-228, 230-231, 233-239, 243-249, 251-254. NES 2.0 mappers above 255 are not supported either.
+Most of these are obscure unlicensed boards, multicart ASICs that need a reset counter or a protection chip, or boards whose behaviour I could not
+reproduce from memory with confidence (for example 28 Action 53, 45/49/52 MMC3 multicarts, 83, 91, 105, 116, 117, 142, 163, 164, 187, 221, 228, 235, 236, 253).
+
+How reliable is it? Banking, mirroring and IRQ behaviour of every mapper above is covered by `tests/mappers.cpp` (a synthetic ROM whose banks are numbered, driven
+by the register sequences from the NESdev wiki, plus a garbage-write smoke run of every mapper under AddressSanitizer / UBSan, a save-state round trip, and random 6502 code
+on each mapper). **No commercial ROM was available**, so none of this has been run against real games. Known simplifications:
+no bus conflicts on discrete-logic boards; IRQ counters tick once per CPU cycle (accurate for the cycle counters, the scanline ones reuse the MMC3 timing model);
+the expansion-audio levels (VRC6, VRC7, N163, 5B) are approximations of the wiki mixing notes, and the VRC7 FM is a simplified floating-point OPLL (right instrument table
+and envelope shape, not bit exact); Datach (157) and the Famicom Jump-style barcode readers are absent; mapper 5-style PRG-RAM write protect is not modelled on the new boards.
+Run the tests with `g++ -std=c++17 -I src tests/mappers.cpp -o mappers && ./mappers`.
 
 ## Study Box (Fukutake cassette learning system)
 
