@@ -47,6 +47,7 @@ static int rd1(int a) {
 }
 static int rd0(int a) {
     if (a < 0x2000) return ram[a & 0x7ff];
+    if (gm && a >= 0x4020) return gRd(a);
     if (mapper == 20 && a >= 0x4020) return fdsRd(a);
     if (mapper == 186 && a >= 0x4200) return sbRd(a);
     if (mapper == 5 && a >= 0x5000) return m5Rd(a);
@@ -85,6 +86,7 @@ static void wr1(int a, int d) {
     else if (a == 0x4016) { if (d & 1) { if (!strobe) tHi = cyc; strobe = 1; } else { if (strobe && (cyc - tHi > 1 || !(cyc & 1))) { latch = inp(); latch2 = inp2(); } strobe = 0; } if (epOn) epUni(d); }
     else if (a < 0x4018) apuW(a, d);
     else if (a >= 0x401c && a < 0x4020) { if (epMode != 2) { if (!epOn) { epSeen = 1; epUpd(); char b[80]; snprintf(b, sizeof b, "EPSM audio detected (write to $%X)", a); msg(b); } epPort(a & 3, d); } }
+    else if (gm) gWr(a, d);
     else if (mapper == 5 && a >= 0x5000) m5Wr(a, d);
     else if (mapper == 20) fdsWr(a, d);
     else if (mapper == 186) sbWr(a, d);

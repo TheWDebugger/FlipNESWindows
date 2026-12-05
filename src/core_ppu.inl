@@ -5,12 +5,14 @@ static int ntA(int a) { int n = a >> 10 & 3; return ((one >= 0 ? one : vert ? (n
 static inline u8& ntRef(int a) { if (mapper == 186 && (a & 0x800)) return sbNtExt[a & 0x7ff]; return vram[ntA(a)]; }   // Study Box: nametables 2 and 3 live in their own RAM
 static int ppuRd(int a) {
     a &= 0x3fff;
+    if (gm) return a < 0x2000 ? gchrRd(a) : a < 0x3f00 ? gNtRd(a) : (a &= 31, (a & 0x13) == 0x10 ? pram[a & 15] : pram[a]);
     if (a < 0x2000) return CHR(mapper == 4 ? mmcChr(a) : mapper == 1 ? m1chr(a) : mapper == 90 ? jyC[a >> 10] + (a & 0x3ff) : mapper == 5 ? m5chr(a) : (mapper == 3 ? chrB << 13 : 0) + a);
     if (a < 0x3f00) return mapper == 90 ? jyNtRd(a) : mapper == 5 ? m5NtRd(a) : ntRef(a);
     a &= 31; if ((a & 0x13) == 0x10) a &= 15; return pram[a];
 }
 static void ppuWr(int a, int d) {
     a &= 0x3fff;
+    if (gm) { if (a < 0x2000) gchrWr(a, d); else if (a < 0x3f00) gNtWr(a, d); else { a &= 31; if ((a & 0x13) == 0x10) a &= 15; pram[a] = (u8)d; } return; }
     if (a < 0x2000) {
         if (chrRam) { int i = mapper == 4 ? mmcChr(a) : mapper == 1 ? m1chr(a) : mapper == 90 ? jyC[a >> 10] + (a & 0x3ff) : mapper == 5 ? m5chr(a) : a; if ((size_t)i < chr.size()) chr[i] = (u8)d; }
     } else if (a < 0x3f00) { if (mapper == 90) jyNtWr(a, d); else if (mapper == 5) m5NtWr(a, d); else ntRef(a) = (u8)d; }
@@ -58,7 +60,7 @@ static int ppuR(int r) {
         if ((mk & 24) && (ey < 240 || ey == SL - 1)) { rdAbs = (i64)ey * 341 + ex; rdAd = a; }
         if (a >= 0x3f00) {
             o = ppuRd(a); if (mask & 1) o &= 0x30;
-            buf = mapper == 90 ? jyNtRd(a) : mapper == 5 ? m5NtRd(a) : ntRef(a);
+            buf = gm ? gNtRd(a) : mapper == 90 ? jyNtRd(a) : mapper == 5 ? m5NtRd(a) : ntRef(a);
         } else {
             o = buf; int rv = ppuRd(a);
             if ((mk & 24) && (ey < 240 || ey == SL - 1)) { ppuRun(pdotI() + DE_SO + K7); buf = busV; } else buf = rv;

@@ -26,6 +26,7 @@ static void reset_(bool clearSram) {
     if (mapper == 5) m5Reset();
     if (mapper == 20) fdsReset();
     if (mapper == 186) sbReset();
+    if (gm) gReset();
     pc = rd16(0xfffc); intClr();
 }
 void hardReset() { movieStop(true); reset_(!hasBattery); }
@@ -44,7 +45,7 @@ void runFrame() {
         pdot = sl * 341 - debt * DOT; evNext = sl * 341 + 65; rstNext = sl * 341 + 257;
         if (sl == 0) { if (tas) tas->armed = 1; vSetD = vClrD = nSet = sfD = 0; if (!chtRam.empty()) chtPoke(); oddF ^= 1; ey = ex = 0; }
         else if (sl == 241) { tasTick(); if (!chtRam.empty()) chtPoke(); }
-        if (mapper == 4) mmcAt = (sl < 240 || sl == SL - 1) ? sl * 341 + 260 : -1;
+        if (mapper == 4 || gLine) mmcAt = (sl < 240 || sl == SL - 1) ? sl * 341 + 260 : -1;
         else if (mapper == 5) m5Line(sl);
         else if (mapper == 90 && (mask & 24) && (sl < 240 || sl == SL - 1)) { if (jy.src == 1) jyClkN((ctrl & 16 ? 34 : 0) + (((ctrl & 32) || (ctrl & 8)) ? 8 : 0)); else if (jy.src == 2) jyClkN(170); }
         debt += CPL;
@@ -89,18 +90,22 @@ bool loadRom(const uint8_t* d, size_t n, std::string& err) {
     if (n < 4) { err = "That file is too small."; return false; }
     if (isFdsDisk(d, n)) {
         epHdr = 0; if (!fdsLoadImpl(d, n, err)) return false;
+        gClear();
         movieStop(true); reset_(true); running = true; paused = false; return true;
     }
     if (isFdsBios(d, n)) { std::string info; fdsSetBios(d, n, fdsPatchOn, info); err = info; return false; }
     if (isStudyBoxTape(d, n)) {
         epHdr = 0; if (!sbLoadTapeImpl(d, n, err)) return false;
+        gClear();
         movieStop(true); reset_(true); running = true; paused = false; return true;
     }
     if (isStudyBoxBios(d, n)) { std::string info; sbSetBios(d, n, info); err = info; return false; }
     if (n < 16 || d[0] != 78 || d[1] != 69 || d[2] != 83 || d[3] != 26) { err = "That file is not a valid iNES (.nes) ROM."; return false; }
-    bool n2 = (d[7] & 12) == 8; int pbk = d[4] | (n2 && (d[9] & 15) != 15 ? (d[9] & 15) << 8 : 0), cb = d[5], mp = d[6] >> 4 | (d[7] & 0xf0);
+    bool n2 = (d[7] & 12) == 8; int pbk = d[4] | (n2 && (d[9] & 15) != 15 ? (d[9] & 15) << 8 : 0), cb = d[5], mp = d[6] >> 4 | (d[7] & 0xf0) | (n2 ? (d[8] & 15) << 8 : 0);
+    gInitSup(); if (mp == 155) mp = 1; else if (mp == 35 || mp == 209 || mp == 211) mp = 90;   // 155 = MMC1A, 35/209/211 = J.Y. Company variants
     if (mp == 186) { err = "This is the Study Box BIOS cartridge, which is useless on its own. Use File > Load Study Box BIOS, then open a .studybox tape."; return false; }
-    if (!(mp == 0 || mp == 1 || mp == 2 || mp == 3 || mp == 4 || mp == 5 || mp == 63 || mp == 90)) { err = "Mapper " + std::to_string(mp) + " is not supported. Mappers 0, 1, 2, 3, 4, 5, 63 and 90 work, and .fds disks run with an FDS BIOS."; return false; }
+    bool gok = mp < 256 && gSup[mp];
+    if (!(mp == 0 || mp == 1 || mp == 2 || mp == 3 || mp == 4 || mp == 5 || mp == 63 || mp == 90 || gok)) { err = "Mapper " + std::to_string(mp) + " is not supported (see README: supported mappers)."; return false; }
     size_t off = 16 + (d[6] & 4 ? 512 : 0);
     auto slice = [&](size_t a, size_t len) { std::vector<u8> r; if (a < n) r.assign(d + a, d + std::min(n, a + len)); return r; };
     prg = slice(off, (size_t)pbk * 16384); off += (size_t)pbk * 16384;
@@ -111,6 +116,8 @@ bool loadRom(const uint8_t* d, size_t n, std::string& err) {
     epHdr = (n2 && (d[7] & 3) == 3 && (d[13] & 15) == 4) ? 1 : 0;
     romId = hex32(fnv32(prg.data(), prg.size())) + (chrRam ? std::string("r") : hex32(fnv32(chr.data(), chr.size())));
     if (n2 && (d[12] & 3) == 1 && !reg) setRegionImpl(1);
+    if (gok) gSetup(d, n2, mp); else gClear();
+    romId = hex32(fnv32(prg.data(), prg.size())) + (chrRam ? std::string("r") : hex32(fnv32(chr.data(), chr.size())));
     movieStop(true); reset_(true); running = true; paused = false;
     return true;
 }
@@ -240,12 +247,13 @@ static void tasTick() {
 }
 
 // ---- debugging helpers ----------------------------------------------------------------------------------
-int ppuPeek(int addr) { return ppuRd(addr); }
-void ppuPoke(int addr, int val) { addr &= 0x3fff; if (addr < 0x2000 && !chrRam) { int i = mapper == 4 ? mmcChr(addr) : mapper == 1 ? m1chr(addr) : mapper == 90 ? jyC[addr >> 10] + (addr & 0x3ff) : mapper == 5 ? m5chr(addr) : (mapper == 3 ? chrB << 13 : 0) + addr; if ((size_t)i < chr.size()) chr[i] = (u8)val; } else ppuWr(addr, val); }
+int ppuPeek(int addr) { gNoLatch = true; int r = ppuRd(addr); gNoLatch = false; return r; }
+void ppuPoke(int addr, int val) { addr &= 0x3fff; if (gm && addr < 0x2000) { int c = gs.c[addr >> 10]; if (c >= 0 && (size_t)c + (addr & 0x3ff) < chr.size()) chr[c + (addr & 0x3ff)] = (u8)val; } else if (addr < 0x2000 && !chrRam) { int i = mapper == 4 ? mmcChr(addr) : mapper == 1 ? m1chr(addr) : mapper == 90 ? jyC[addr >> 10] + (addr & 0x3ff) : mapper == 5 ? m5chr(addr) : (mapper == 3 ? chrB << 13 : 0) + addr; if ((size_t)i < chr.size()) chr[i] = (u8)val; } else ppuWr(addr, val); }
 int cpuPeek(int a) {
     a &= 0xffff;
     if (a < 0x2000) return ram[a & 0x7ff];
     if (mapper == 186 && a >= 0x4400) return sbRd(a);
+    if (gm && a >= 0x6000) return gPeek(a);
     if (a >= 0x8000) {
         if (mapper == 20) return fdsRd(a);
         if (mapper == 63) { int o = m63p[a >> 13 & 3]; return o < 0 ? 0 : PRG(o + (a & 0x1fff)); }
@@ -285,6 +293,10 @@ static void serialize(Ser& s) {
     s.v(P[0]); s.v(P[1]); s.v(T); s.v(N); s.v(D); s.v(fc); s.v(fm); s.v(odd_); s.v(ph); s.v(sm); s.v(sn); s.v(smF); s.v(fLp); s.v(fIrq); s.v(fInh); s.v(fDly); s.v(fNew); s.v(fAck); s.v(fClr);
     s.v(cyc); s.v(dmcReq); s.v(dmcDly); s.v(pRstUntil); s.v(reg);
     s.v(epSeen); if (!ep) ep = epNew(); s.raw(ep, sizeof(Ep));
+    if (gm) {
+        s.v(gs);
+        if (!chrRam && gCramBase >= 0) { std::vector<u8> t; if (s.w_) t.assign(chr.begin() + gCramBase, chr.end()); s.vec(t); if (!s.w_ && !s.bad && gCramBase + t.size() == chr.size()) std::copy(t.begin(), t.end(), chr.begin() + gCramBase); }
+    }
     if (mapper == 186) { s.v(sb); s.raw(sbRamA, sizeof sbRamA); s.raw(sbNtExt, sizeof sbNtExt); s.v(sbOut); }
 }
 std::vector<uint8_t> saveState() {
@@ -302,6 +314,7 @@ bool loadState(const uint8_t* d, size_t n, std::string& err) {
     panic_(); movieStop(true);
     serialize(s);
     { int np = N.per, dr = D.rate; setRegionImpl(reg); N.per = np; D.rate = dr; }
+    if (gm) { gLine = gIsMmc3Clone() || mapper == 48 || ((mapper == 64 || mapper == 158) && !(gs.irqCtl & 1)); }
     if (mapper == 90) jyUpd(); if (mapper == 5) m5upd(); if (mapper == 63) m63map(m63l); if (mapper == 1) { m1ls = -1; }
     epUpd(); epAc = 0; epM = 0; epN = 0; eLast = 0; hit = -1; audioClear(); midiInit_();
     if (hooks.audio) hooks.audio(nullptr, -1);
