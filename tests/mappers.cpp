@@ -152,6 +152,25 @@ int main() {
     T(246) { W(0x6000, 1); W(0x6001, 2); W(0x6002, 3); W(0x6004, 7); P("m246", 1, 2, 3, 31); C("m246", 0, 14); }
     T(213) { W(0x8000 | 0x40 | 5, 0); P("m213 as 58", 10, 11, 10, 11); }
 
+    // ---- third batch (best-effort mappers) ----
+    T(15) { W(0x8000, 5); P("m15 mode0", 8, 9, 10, 11); W(0x8000, 0x85); P("m15 mode0 flip", 9, 8, 11, 10); W(0x8001, 2); P("m15 mode1", 4, 5, 14, 15); W(0x8002, 3); P("m15 mode2", 6, 6, 6, 6); W(0x8003, 3); P("m15 mode3", 6, 7, 6, 7); }
+    T(8) { W(0x8000, 0x1a); P("m8", 6, 7, 2, 3); C("m8", 0, 16); }
+    T(6, c32) { W(0x8000, 0x0d); P("m6", 6, 7, 14, 15); check(nes::gs.c[0] == 8192, "m6 chr ram bank"); }
+    T(17) { W(0x4504, 1); W(0x4505, 2); W(0x4506, 3); P("m17", 1, 2, 3, 31); W(0x4510, 9); C("m17", 0, 9); W(0x4502, 0xfd); W(0x4503, 0xff); nes::irq = 0; tick(2); check(!nes::irq, "m17 irq not yet"); tick(1); check(nes::irq == 1, "m17 irq"); }
+    T(49, p512) { W(0x6000, 0x41); P("m49 mmc3 mode", 16, 17, 30, 31); W(0x6000, 0x70); P("m49 32k mode", 28, 29, 30, 31); }
+    T(60) { P("m60 game0", 0, 1, 0, 1); C("m60", 0, 0); nes::softReset(); P("m60 game1", 2, 3, 2, 3); C("m60 chr", 0, 8); }
+    T(108) { W(0x8000, 3); check(nes::rd0(0x6000) == 3, "m108 6000 bank"); P("m108", 28, 29, 30, 31); }
+    T(125) { W(0x6000, 5); check(nes::rd0(0x6000) == 5, "m125 6000 bank"); P("m125", 28, 29, 30, 31); }
+    T(111, c32) { W(0x5000, 0x13); P("m111", 12, 13, 14, 15); check(nes::gs.c[0] == 8192, "m111 chr bank"); NT("m111 nt0", 0, 16384); W(0x7000, 0x33); NT("m111 nt page 1", 0, 16384 + 4096); }
+    T(179) { W(0x5000, 6); P("m179", 12, 13, 14, 15); W(0x8000, 1); NT("m179 H", 1, -1); }
+    T(188) { W(0x8000, 0x13); P("m188 a", 6, 7, 14, 15); W(0x8000, 0x03); P("m188 b", 22, 23, 14, 15); }
+    T(214) { W(0x8009, 0); P("m214", 4, 5, 4, 5); C("m214", 0, 8); }
+    T(230) { W(0x8000, 3); P("m230 contra", 6, 7, 14, 15); nes::softReset(); W(0x8000, 0x25); P("m230 menu", 26, 27, 26, 27); }
+    T(233, p1024) { W(0x8000, 0x25); P("m233 a", 10, 11, 10, 11); nes::softReset(); P("m233 after reset", 64, 65, 66, 67); }
+    T(234) { nes::rd0(0xff80); check(nes::gs.r[0] == 3, "m234 latch reg0"); nes::rd0(0xff80); check(nes::gs.r[0] == 3, "m234 reg0 locked"); nes::rd0(0xffe8); check(nes::gs.r[1] == 15, "m234 latch reg1"); nes::softReset(); check(nes::gs.r[0] == 0, "m234 reset clears"); }
+    T(244) { W(0x8065, 1); P("m244 prg", 4, 5, 6, 7); W(0x8065, 0x11); P("m244 prg perm", 8, 9, 10, 11); W(0x8065, 0x2b); C("m244 chr", 0, 40); }
+    T(151) { W(0x8000, 1); W(0xa000, 2); W(0xc000, 3); P("m151 as vrc1", 1, 2, 3, 31); }
+
     // ---- IRQs ----
     T(21, s1) { W(0xf000, 0xe); W(0xf002, 0xf); W(0xf004, 7); nes::irq = 0; tick(1); check(!nes::irq, "vrc4 irq not yet"); tick(2); check(nes::irq == 1, "vrc4 cycle irq"); }
     T(69) { W(0x8000, 14); W(0xa000, 5); W(0x8000, 15); W(0xa000, 0); W(0x8000, 13); W(0xa000, 0x81); nes::irq = 0; tick(5); check(!nes::irq, "fme7 not yet"); tick(2); check(nes::irq == 1, "fme7 irq"); W(0x8000, 13); W(0xa000, 0x81); check(nes::irq == 0, "fme7 ack"); }
