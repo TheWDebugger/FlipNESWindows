@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.15)
 project(FlipNES LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Link the Visual C++ runtime statically (/MT) so FlipNES.exe runs on a clean Windows install without the VC++ redistributable
+# (the MinGW build is already fully static). Needs CMake 3.15+ (policy CMP0091).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
