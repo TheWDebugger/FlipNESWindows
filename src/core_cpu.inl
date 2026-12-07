@@ -47,6 +47,7 @@ static int rd1(int a) {
 }
 static int rd0(int a) {
     if (a < 0x2000) return ram[a & 0x7ff];
+    if (nsfDrv && ((a >> 8) == 0x54 || a >= 0xFFFA)) return animDrvRd(a);   // .nesanim: the NSF driver
     if (gm && a >= 0x4020) return gRd(a);
     if (mapper == 20 && a >= 0x4020) return fdsRd(a);
     if (mapper == 186 && a >= 0x4200) return sbRd(a);

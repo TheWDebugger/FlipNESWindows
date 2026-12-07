@@ -95,7 +95,7 @@ static void atick() {
         ph -= cps;
         if (outMode == 0 && !ffw && hooks.audio) {
             fLp += (smF / sn - fLp) * .23;
-            double sv = (sm / sn + fLp + (epOn ? (eLast = epN ? epM / epN : eLast) : 0) + sbSmT / sn + gSmT / sn) * .8;
+            double sv = (sm / sn + fLp + (epOn ? (eLast = epN ? epM / epN : eLast) : 0) + sbSmT / sn + gSmT / sn + (animOn ? animPcmNext() : 0)) * .8;
             if (epOn) { double q = std::fabs(sv); if (q > .75) sv = (sv < 0 ? -1 : 1) * (.75 + .25 * std::tanh((q - .75) / .25)); }
             obuf[oi++] = (float)(crushOn ? apuC.one(sv) : sv); if (oi == 4096) aflush();
         }

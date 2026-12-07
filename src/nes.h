@@ -60,6 +60,7 @@ size_t palPresetCount();
 void palPresetInfo(size_t i, const char** group, const char** id, const char** name);
 bool palPresetApply(const char* id, int tint, int hue);   // ids: orig, ntsc (uses tint/hue) and the presets above
 const unsigned* captureCardPalette();                       // 64 x 0xRRGGBB, the 'capture card' filter's colours
+bool palPresetRGB(const char* id, int tint, int hue, uint32_t out[64]);   // the colours of a preset without making it the active palette (0x00RRGGBB); same ids as palPresetApply
 
 // ---- save states ----------------------------------------------------------------------------------
 std::vector<uint8_t> saveState();
@@ -97,6 +98,21 @@ StudyBoxStatus sbStatus();
 void sbRewindTape();                                   // put the tape back to just before the first page
 void sbSeekPage(int page);                             // move the tape to the start of a page (0-based)
 void sbSetVolume(double v);                            // tape audio level, 0..1 (default 0.5)
+
+// ---- NES animations (.nesanim: picture frames as NES palette indices + NSF and/or PCM audio, see nesanim.h) --------------------------
+struct AnimStatus {
+    bool active = false, hasPcm = false, hasNsf = false, hasPalette = false, ended = false;
+    int frame = 0, frames = 0, loopMode = 0, loopCount = 0, loopsDone = 0, paletteMatch = 0;
+    double seconds = 0, totalSeconds = 0;                // position inside the current loop / length of one loop
+    std::string title, paletteId, warning;
+};
+bool isNesAnim(const uint8_t* d, size_t n);            // a .nesanim file ("NANM"); loadRom() opens it
+bool animIsActive();
+AnimStatus animStatus();
+std::string animInfo();                                // multi-line description of the loaded animation
+void animRestart();                                    // back to the first frame; the NSF starts again, the PCM track from its start
+void animSetVolume(double v);                          // PCM level, 0..1 (default 0.5)
+bool animGetPalette(uint32_t rgb[64]);                 // the palette stored in the file (0x00RRGGBB), if it has one
 
 // ---- cartridge RAM persistence --------------------------------------------------------------------
 std::vector<uint8_t> romFileBytes();                   // the iNES image as loaded (for "Save ROM" after hex edits)

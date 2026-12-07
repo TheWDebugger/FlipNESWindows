@@ -29,9 +29,9 @@ static void reset_(bool clearSram) {
     if (gm) gReset();
     pc = rd16(0xfffc); intClr();
 }
-void hardReset() { movieStop(true); reset_(!hasBattery); }
+void hardReset() { movieStop(true); if (animOn) animTimeReset(); reset_(!hasBattery); }
 void softReset() {
-    movieStop(true);
+    movieStop(true); if (animOn) animTimeReset();
     panic_(); apuW(0x4015, 0); apuW(0x4017, (fDly ? fNew : fm) << 7 | fInh << 6); ctrl = mask = 0; mk = 0; mkP = -1; vP = -1; w = 0; fx = 0; t = 0; buf = 0; pRstUntil = cyc + RSTC();
     sp = sp - 3 & 255; p |= 4; nmi = 0; stall = 0; dmcReq = dmcDly = 0; if (gm) gSoftReset(); pc = rd16(0xfffc); intClr();
 }
@@ -41,6 +41,7 @@ static void softResetKeepMovie() {   // used by movie reset commands
 }
 
 void runFrame() {
+    if (animOn) animPre();
     for (int sl = 0; sl < SL; sl++) {
         pdot = sl * 341 - debt * DOT; evNext = sl * 341 + 65; rstNext = sl * 341 + 257;
         if (sl == 0) { if (tas) tas->armed = 1; vSetD = vClrD = nSet = sfD = 0; if (!chtRam.empty()) chtPoke(); oddF ^= 1; ey = ex = 0; }
@@ -58,6 +59,7 @@ void runFrame() {
         ppuRun((sl + 1) * 341);
     }
     for (int i = 0; i < 8; i++) if (pa[i] < 60 && ++pa[i] > 40) pb &= ~(1 << i);
+    if (animOn) animPost();
     apuFrame(); aflush();
 }
 void repaintFromIndices() { for (int i = 0; i < 61440; i++) fb[i] = pcol(pxi[i]); }
@@ -76,17 +78,24 @@ static void ntscPal(int tint, int hue, uint32_t o[64]) {
         o[x * 16 + z] = c(l + s * sn) << 16 | c(l - 27.0 / 53 * s * sn + 10.0 / 53 * s * cs) << 8 | c(l - s * cs);
     }
 }
-bool palPresetApply(const char* id, int tint, int hue) {
-    uint32_t o[64];
-    if (!strcmp(id, "orig")) { for (int i = 0; i < 64; i++) { u32 q = FLIPNES_ORIG_PAL[i]; o[i] = q; } setPaletteRGB(o); return true; }
-    if (!strcmp(id, "ntsc")) { ntscPal(tint, hue, o); setPaletteRGB(o); return true; }
-    for (auto& pr : PAL_PRESETS) if (!strcmp(pr.id, id) && strlen(pr.hex) == 384) { for (int i = 0; i < 64; i++) o[i] = (uint32_t)strtoul(std::string(pr.hex + i * 6, 6).c_str(), nullptr, 16); setPaletteRGB(o); return true; }
+bool palPresetRGB(const char* id, int tint, int hue, uint32_t o[64]) {
+    if (!strcmp(id, "orig")) { for (int i = 0; i < 64; i++) { u32 q = FLIPNES_ORIG_PAL[i]; o[i] = q; } return true; }
+    if (!strcmp(id, "ntsc")) { ntscPal(tint, hue, o); return true; }
+    for (auto& pr : PAL_PRESETS) if (!strcmp(pr.id, id) && strlen(pr.hex) == 384) { for (int i = 0; i < 64; i++) o[i] = (uint32_t)strtoul(std::string(pr.hex + i * 6, 6).c_str(), nullptr, 16); return true; }
     return false;
 }
+bool palPresetApply(const char* id, int tint, int hue) { uint32_t o[64]; if (!palPresetRGB(id, tint, hue, o)) return false; setPaletteRGB(o); return true; }
 const unsigned* captureCardPalette() { return CAP_PAL; }
 
 // ---- ROM loading ----------------------------------------------------------------------------------------
 bool loadRom(const uint8_t* d, size_t n, std::string& err) {
+    if (nanim::isNesAnim(d, n)) return animLoadImpl(d, n, err);
+    bool wasOn = animOn, wasDrv = nsfDrv; animClear();       // a game or disk is about to replace an animation (the NSF driver must not answer its reset vector)
+    bool ok = loadRomImpl(d, n, err);
+    if (!ok) { animOn = wasOn; nsfDrv = wasDrv; }
+    return ok;
+}
+static bool loadRomImpl(const uint8_t* d, size_t n, std::string& err) {
     if (n < 4) { err = "That file is too small."; return false; }
     if (isFdsDisk(d, n)) {
         epHdr = 0; if (!fdsLoadImpl(d, n, err)) return false;
@@ -298,6 +307,7 @@ static void serialize(Ser& s) {
         if (!chrRam && gCramBase >= 0) { std::vector<u8> t; if (s.w_) t.assign(chr.begin() + gCramBase, chr.end()); s.vec(t); if (!s.w_ && !s.bad && gCramBase + t.size() == chr.size()) std::copy(t.begin(), t.end(), chr.begin() + gCramBase); }
     }
     if (mapper == 186) { s.v(sb); s.raw(sbRamA, sizeof sbRamA); s.raw(sbNtExt, sizeof sbNtExt); s.v(sbOut); }
+    if (animOn) { s.v(animTime); s.v(animPcmPos); s.v(nsfAcc); s.v(animLastLoop); s.v(animEnded); s.v(animMute); s.v(nsfHalt); s.v(nsfCalls); }
 }
 std::vector<uint8_t> saveState() {
     Ser s; s.w_ = true; u32 magic = 0x31534E46u; s.v(magic); u32 ver = 1; s.v(ver);
@@ -316,6 +326,7 @@ bool loadState(const uint8_t* d, size_t n, std::string& err) {
     { int np = N.per, dr = D.rate; setRegionImpl(reg); N.per = np; D.rate = dr; }
     if (gm) gLine = gLineCalc();
     if (mapper == 90) jyUpd(); if (mapper == 5) m5upd(); if (mapper == 63) m63map(m63l); if (mapper == 1) { m1ls = -1; }
+    if (animOn) animBufIdx = -1;
     epUpd(); epAc = 0; epM = 0; epN = 0; eLast = 0; hit = -1; audioClear(); midiInit_();
     if (hooks.audio) hooks.audio(nullptr, -1);
     return true;

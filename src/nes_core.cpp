@@ -18,6 +18,8 @@
 #include "core_gmap2.inl"
 #include "core_gmap3.inl"
 #include "core_studybox.inl"
+#include "nesanim.inl"
+#include "core_anim.inl"
 #include "core_ppu.inl"
 #include "core_cpu.inl"
 #include "core_apu.inl"
