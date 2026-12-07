@@ -15,7 +15,11 @@ void repaintNow();                 // re-run the filters on the current picture 
 void applyPalette();               // after the palette settings changed
 std::wstring currentRomPath();
 
+std::string currentPaletteId();    // id of the palette selected in the View menu ("custom" after loading a .pal)
+
 namespace tools {
+struct AnimPrefill { std::wstring gif, nsf, wav; };
+bool convertAnimation(HWND owner, const AnimPrefill& pf, std::wstring& outPath);       // GIF (+ NSF / .wav) -> .nesanim dialog; true = open the result now
 void showHex(HWND owner);
 void showPpu(HWND owner);
 void showTiles(HWND owner);

@@ -8,6 +8,7 @@
 #endif
 #define NOMINMAX
 #include "app.h"
+#include "convutil.h"
 #include "audio.h"
 #include "../wav2studybox.h"
 #include "../tapeprep.h"
@@ -20,19 +21,17 @@
 #include <functional>
 
 namespace tools {
-namespace {
 
-struct Prog { volatile LONG pct = 0, cancel = 0, done = 0; const char* volatile what = "Starting..."; };
 struct Work { std::function<void()> fn; Prog* prog; };
 
 bool report(Prog* p, double f, const char* w) { InterlockedExchange(&p->pct, (LONG)(f * 100.0)); p->what = w; return p->cancel == 0; }
 
-DWORD WINAPI worker(LPVOID p) {
+static DWORD WINAPI worker(LPVOID p) {
     Work* w = (Work*)p; w->fn(); InterlockedExchange(&w->prog->done, 1); return 0;
 }
 
-enum { ID_TEXT = 10, ID_BAR = 11 };
-LRESULT CALLBACK progressProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+namespace { enum { ID_TEXT = 10, ID_BAR = 11 }; }
+static LRESULT CALLBACK progressProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Prog* j = (Prog*)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (j && ((m == WM_COMMAND && LOWORD(w) == IDCANCEL) || m == WM_CLOSE)) { InterlockedExchange(&j->cancel, 1); SetWindowTextW(GetDlgItem(h, ID_TEXT), L"Cancelling..."); return 0; }
     return DefWindowProcW(h, m, w, l);
@@ -67,6 +66,8 @@ bool askSavePath(HWND owner, const std::wstring& srcPath, const wchar_t* suffix,
     of.lpstrInitialDir = dir.empty() ? nullptr : dir.c_str(); of.lpstrTitle = title; of.lpstrDefExt = ext; of.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if (!GetSaveFileNameW(&of)) return false; out = path; return true;
 }
+
+namespace {
 
 // numbers inside names compare as numbers: page2 before page10
 bool naturalLess(const std::wstring& a, const std::wstring& b) {

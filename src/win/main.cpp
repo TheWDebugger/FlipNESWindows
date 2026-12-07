@@ -29,13 +29,13 @@ enum {
     IDM_OPEN = 100, IDM_EXIT, IDM_FDSBIOS, IDM_FDSPATCH, IDM_FDSSAVE, IDM_FDSEJECT, IDM_FDSFLIP, IDM_STATE_SAVEFILE, IDM_STATE_LOADFILE, IDM_QSAVE, IDM_QLOAD, IDM_SHOT, IDM_GIF,
     IDM_PAUSE, IDM_SOFT, IDM_HARD, IDM_REGION_NTSC, IDM_REGION_PAL, IDM_BY_SPR, IDM_BY_L8, IDM_SWEEP, IDM_BGPAUSE,
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
-    IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES,
+    IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
-static const int SBVOLS[] = {25, 50, 75, 100}; static const int SPEEDS[] = {25, 50, 100, 200, 400, 800}; static const int VOLS[] = {0, 50, 100, 150, 200}; static const int LATS[] = {30, 50, 100, 160};
+static const int SBVOLS[] = {25, 50, 75, 100}; static bool animPalApplied = false; static HMENU hAnimMenu = nullptr; static const int SPEEDS[] = {25, 50, 100, 200, 400, 800}; static const int VOLS[] = {0, 50, 100, 150, 200}; static const int LATS[] = {30, 50, 100, 160};
 enum { TID_FDS = 1, TID_SAVE = 2 };
 
 // ---- state ------------------------------------------------------------------------------------------------------
@@ -89,7 +89,7 @@ static RECT destRect(const RECT& va, int cwPx, int chPx) {
 static void drawFrame(HDC dc) {
     RECT va = videoArea(); HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
     if (!romActive() || vf.w == 0) {
-        FillRect(dc, &va, black); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(170, 170, 170)); const wchar_t* t = L"Drop a .nes / .fds / .studybox / .zip file (or a .wav tape recording to convert) here, or use File > Open (Ctrl+O)"; DrawTextW(dc, t, -1, &va, DT_CENTER | DT_VCENTER | DT_SINGLELINE); return;
+        FillRect(dc, &va, black); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(170, 170, 170)); const wchar_t* t = L"Drop a .nes / .fds / .studybox / .nesanim / .zip file (or a .wav tape recording, .gif or .nsf to convert) here, or use File > Open (Ctrl+O)"; DrawTextW(dc, t, -1, &va, DT_CENTER | DT_VCENTER | DT_SINGLELINE); return;
     }
     int l, t, r, b; cropValues(l, t, r, b); RECT d = destRect(va, 256 - l - r, 240 - t - b);
     RECT s1 = {va.left, va.top, va.right, d.top}, s2 = {va.left, d.bottom, va.right, va.bottom}, s3 = {va.left, d.top, d.left, d.bottom}, s4 = {d.right, d.top, va.right, d.bottom};
@@ -105,6 +105,7 @@ static void drawFrame(HDC dc) {
 }
 static void present() { HDC dc = GetDC(hMain); if (dc) { drawFrame(dc); ReleaseDC(hMain, dc); } }
 void repaintNow() { if (romActive()) renderFrame(); InvalidateRect(hMain, nullptr, FALSE); }
+std::string currentPaletteId() { return palId; }
 void applyPalette() { nes::palPresetApply(palId == "custom" ? "hw" : palId.c_str(), cfg.geti("pal_tint", 56), cfg.geti("pal_hue", 72)); nes::repaintFromIndices(); repaintNow(); }
 static void resizeToScale(int s) {
     if (fullscreen) return; if (IsZoomed(hMain)) ShowWindow(hMain, SW_RESTORE);
@@ -155,6 +156,12 @@ static void startAudio() { int lat = LATS[latSel]; if (!audio::start(48000, lat)
 // ---- loading games and movies -------------------------------------------------------------------------------------
 static bool loadMovieData(const std::wstring& path);
 static bool openGame(const std::wstring& path);
+static void applyAnimPalette() {     // the palette stored in a .nesanim (when enabled) replaces the selected one while the animation is shown
+    uint32_t rgb[64];
+    if (nes::animIsActive() && cfg.geti("anim_filepal", 1) && nes::animGetPalette(rgb)) { nes::setPaletteRGB(rgb); animPalApplied = true; nes::repaintFromIndices(); repaintNow(); }
+    else if (animPalApplied) { animPalApplied = false; applyPalette(); }
+}
+static void convertAnimationFiles(const tools::AnimPrefill& pf) { std::wstring out; if (tools::convertAnimation(hMain, pf, out)) openGame(out); }
 static void convertWavRecording(const std::wstring& wav) { std::wstring out; if (tools::convertWavFile(hMain, wav, out)) openGame(out); }
 static void prepareWavRecording(const std::wstring& wav) { std::wstring out; if (tools::prepareWavFile(hMain, wav, out)) convertWavRecording(out); }
 static std::wstring pendingFds;
@@ -172,20 +179,24 @@ static bool loadStudyBios(const std::wstring& path, bool quiet) {
 static bool openGame(const std::wstring& path) {
     std::vector<uint8_t> d; if (!readFile(path, d)) { msgBox(L"Could not read " + path, MB_ICONERROR); return false; }
     std::wstring ext = extOf(path);
-    if (ext == L".wav") { convertWavRecording(path); return false; }     // a tape recording: convert it (and open the result if wanted)
+    if (ext == L".wav") { convertWavRecording(path); return false; }
+    if (ext == L".gif" || ext == L".nsf") { tools::AnimPrefill pf; (ext == L".gif" ? pf.gif : pf.nsf) = path; convertAnimationFiles(pf); return false; }      // pictures and tunes are converted to .nesanim first     // a tape recording: convert it (and open the result if wanted)
     if (ext == L".zip") {
         std::vector<ZipEntry> es; std::vector<uint8_t> inner; bool got = false;
-        if (zipList(d, es)) for (auto& e : es) { std::string n = lower(e.name); if (n.size() > 4 && (n.substr(n.size() - 4) == ".nes" || n.substr(n.size() - 4) == ".fds" || n.substr(n.size() - 4) == ".unf" || (n.size() > 9 && n.substr(n.size() - 9) == ".studybox"))) { got = zipRead(d, e, inner); break; } }
+        if (zipList(d, es)) for (auto& e : es) { std::string n = lower(e.name); if (n.size() > 4 && (n.substr(n.size() - 4) == ".nes" || n.substr(n.size() - 4) == ".fds" || n.substr(n.size() - 4) == ".unf" || (n.size() > 8 && n.substr(n.size() - 8) == ".nesanim") || (n.size() > 9 && n.substr(n.size() - 9) == ".studybox"))) { got = zipRead(d, e, inner); break; } }
         if (!got) { msgBox(L"No .nes, .fds or .studybox file could be read from that .zip.", MB_ICONWARNING); return false; } d.swap(inner);
     }
     if (nes::isFdsBios(d.data(), d.size())) { std::string info; nes::fdsSetBios(d.data(), d.size(), cfg.geti("fds_patch", 1) != 0, info); cfg.sets("fds_bios", U8(path)); setStatus(W(info)); return true; }
     if (nes::isFdsDisk(d.data(), d.size()) && !nes::fdsHasBios()) { pendingFds = path; msgBox(L"This is a Famicom Disk System disk. Choose File > Load FDS BIOS first (a disksys.rom file); the disk starts as soon as the BIOS is loaded."); return false; }
     if (nes::isStudyBoxBios(d.data(), d.size())) { std::string info; nes::sbSetBios(d.data(), d.size(), info); cfg.sets("sb_bios", U8(path)); setStatus(W(info)); if (!pendingStudy.empty()) { std::wstring q = pendingStudy; pendingStudy.clear(); return openGame(q); } return true; }
     if (nes::isStudyBoxTape(d.data(), d.size()) && !nes::sbHasBios()) { pendingStudy = path; msgBox(L"This is a Fukutake Study Box tape. Choose File > Load Study Box BIOS first (a 256 KB StudyBox.bin); the tape starts as soon as the BIOS is loaded."); return false; }
-    saveBattery(); std::string err; nes::setRegion(cfg.geti("region", 0)); nes::sbSetVolume(cfg.geti("sb_vol", 50) / 100.0);
+    saveBattery(); std::string err; nes::setRegion(cfg.geti("region", 0)); nes::sbSetVolume(cfg.geti("sb_vol", 50) / 100.0); nes::animSetVolume(cfg.geti("anim_vol", 50) / 100.0);
     if (!nes::loadRom(d.data(), d.size(), err)) { msgBox(W(err), nes::fdsHasBios() ? MB_ICONWARNING : MB_ICONINFORMATION); return false; }
     rewinder::clear(); romPath = path; loadBattery(); addRecent(path); tools::romChanged(); audio::clear(); renderFrame(); updateTitle(); InvalidateRect(hMain, nullptr, FALSE);
-    setStatus(L"Loaded " + baseName(path, true) + L" (mapper " + std::to_wstring(nes::mapper) + L")."); applyOptions(); return true;
+    applyAnimPalette();
+    setStatus(L"Loaded " + baseName(path, true) + (nes::animIsActive() ? std::wstring(L" (NES animation).") : L" (mapper " + std::to_wstring(nes::mapper) + L").")); applyOptions();
+    if (nes::animIsActive()) { auto st = nes::animStatus(); if (!st.warning.empty()) setStatus(W(st.warning)); }
+    return true;
 }
 static bool loadMovieData(const std::wstring& path) {
     if (!romActive()) { msgBox(L"Load a game first, then open the movie.", MB_ICONINFORMATION); return false; }
@@ -227,7 +238,7 @@ static void sep(HMENU m) { AppendMenuW(m, MF_SEPARATOR, 0, nullptr); }
 static void buildMenu() {
     hMenu = CreateMenu();
     HMENU f = sub(hMenu, L"&File"); add(f, IDM_OPEN, L"&Open...\tCtrl+O"); hRecentMenu = sub(f, L"Recent &games"); sep(f);
-    add(f, IDM_SBBIOS, L"Load Study &Box BIOS..."); { HMENU cv = sub(f, L"Study Box &recording (.wav) converter"); add(cv, IDM_W2SB, L"&Convert a .wav recording of a tape to .studybox..."); sep(cv); add(cv, IDM_W2SBCH + 0, L"Data channel: automatic (right, then left)"); add(cv, IDM_W2SBCH + 1, L"Data channel: left (narration on the right)"); add(cv, IDM_W2SBCH + 2, L"Data channel: right (narration on the left)"); sep(cv); add(cv, IDM_W2SBFLAC, L"Store the narration as FLAC (much smaller file)"); add(cv, IDM_W2SBSPLIT, L"Page split length (lead-in bits)..."); sep(cv); add(cv, IDM_TPREP, L"&Prepare a .wav for the converter..."); { HMENU ps = sub(cv, L"Prepare settings"); add(ps, IDM_TPMODE + 0, L"Mode: automatic (fix a recording if a tape signal is found, else build a tape)"); add(ps, IDM_TPMODE + 1, L"Mode: always fix a recording"); add(ps, IDM_TPMODE + 2, L"Mode: always build a tape from a sound"); sep(ps); add(ps, IDM_TPCH + 0, L"Recording data channel: automatic"); add(ps, IDM_TPCH + 1, L"Recording data channel: left"); add(ps, IDM_TPCH + 2, L"Recording data channel: right"); sep(ps); add(ps, IDM_TPLEVEL, L"Fix: level the data channel"); add(ps, IDM_TPEACH, L"Build: play the narration at the start of every page (off: once)"); add(ps, IDM_TPOWN, L"Build: take the pages from my own files (asked each time)"); add(ps, IDM_TPGAP, L"Build: gap between pages..."); add(ps, IDM_TPPAGES, L"Build: number of self-test pages..."); } } add(f, IDM_FDSBIOS, L"Load FDS &BIOS..."); AppendMenuW(f, MF_STRING, IDM_FDSPATCH, L"Use FlipNES logo on the FDS boot screen"); sep(f);
+    add(f, IDM_SBBIOS, L"Load Study &Box BIOS..."); { HMENU cv = sub(f, L"Study Box &recording (.wav) converter"); add(cv, IDM_W2SB, L"&Convert a .wav recording of a tape to .studybox..."); sep(cv); add(cv, IDM_W2SBCH + 0, L"Data channel: automatic (right, then left)"); add(cv, IDM_W2SBCH + 1, L"Data channel: left (narration on the right)"); add(cv, IDM_W2SBCH + 2, L"Data channel: right (narration on the left)"); sep(cv); add(cv, IDM_W2SBFLAC, L"Store the narration as FLAC (much smaller file)"); add(cv, IDM_W2SBSPLIT, L"Page split length (lead-in bits)..."); sep(cv); add(cv, IDM_TPREP, L"&Prepare a .wav for the converter..."); { HMENU ps = sub(cv, L"Prepare settings"); add(ps, IDM_TPMODE + 0, L"Mode: automatic (fix a recording if a tape signal is found, else build a tape)"); add(ps, IDM_TPMODE + 1, L"Mode: always fix a recording"); add(ps, IDM_TPMODE + 2, L"Mode: always build a tape from a sound"); sep(ps); add(ps, IDM_TPCH + 0, L"Recording data channel: automatic"); add(ps, IDM_TPCH + 1, L"Recording data channel: left"); add(ps, IDM_TPCH + 2, L"Recording data channel: right"); sep(ps); add(ps, IDM_TPLEVEL, L"Fix: level the data channel"); add(ps, IDM_TPEACH, L"Build: play the narration at the start of every page (off: once)"); add(ps, IDM_TPOWN, L"Build: take the pages from my own files (asked each time)"); add(ps, IDM_TPGAP, L"Build: gap between pages..."); add(ps, IDM_TPPAGES, L"Build: number of self-test pages..."); } } add(f, IDM_ANIMCONV, L"Convert a &GIF (+ NSF / .wav) to .nesanim..."); add(f, IDM_FDSBIOS, L"Load FDS &BIOS..."); AppendMenuW(f, MF_STRING, IDM_FDSPATCH, L"Use FlipNES logo on the FDS boot screen"); sep(f);
     hSaveMenu = sub(f, L"&Save state"); hLoadMenu = sub(f, L"&Load state"); HMENU ss = sub(f, L"Select s&lot");
     for (int i = 0; i < NSLOTS; i++) { add(hSaveMenu, IDM_SAVESLOT + i, L"Slot"); add(hLoadMenu, IDM_LOADSLOT + i, L"Slot"); wchar_t b[16]; _snwprintf(b, 16, L"Slot %d", i + 1); add(ss, IDM_SELSLOT + i, b); }
     sep(hSaveMenu); add(hSaveMenu, IDM_STATE_SAVEFILE, L"To file..."); sep(hLoadMenu); add(hLoadMenu, IDM_STATE_LOADFILE, L"From file...");
@@ -237,7 +248,7 @@ static void buildMenu() {
     HMENU e = sub(hMenu, L"&Emulation"); add(e, IDM_PAUSE, L"&Pause\tPause"); add(e, IDM_SOFT, L"&Reset (soft)\tCtrl+R"); add(e, IDM_HARD, L"&Power cycle (hard reset)\tCtrl+Shift+R"); sep(e);
     HMENU sp = sub(e, L"&Speed"); for (int i = 0; i < 6; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d%%", SPEEDS[i]); add(sp, IDM_SPEED + i, b); } AppendMenuW(sp, MF_STRING | MF_GRAYED, 0, L"(hold Tab for 4x)");
     HMENU rg = sub(e, L"Re&gion"); add(rg, IDM_REGION_NTSC, L"NTSC (60 Hz)"); add(rg, IDM_REGION_PAL, L"PAL (50 Hz)");
-    hFdsMenu = sub(e, L"&Disk system (FDS)"); hSbMenu = sub(e, L"&Study Box (tape)"); HMENU by = sub(e, L"&Bypass screen limits"); add(by, IDM_BY_SPR, L"No sprite limit (more than 8 per line)"); add(by, IDM_BY_L8, L"Show the left 8 pixels"); add(e, IDM_SWEEP, L"Pulse channel sweep unit"); add(e, IDM_BGPAUSE, L"Pause when the window is not active"); { HMENU rw = sub(e, L"Re&wind (hold R)"); for (int i = 0; i < 5; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d seconds of history", REWINDS[i]); add(rw, IDM_REWIND + i, i == 0 ? L"Off" : b); } }
+    hFdsMenu = sub(e, L"&Disk system (FDS)"); hSbMenu = sub(e, L"&Study Box (tape)"); hAnimMenu = sub(e, L"&Animation (.nesanim)"); HMENU by = sub(e, L"&Bypass screen limits"); add(by, IDM_BY_SPR, L"No sprite limit (more than 8 per line)"); add(by, IDM_BY_L8, L"Show the left 8 pixels"); add(e, IDM_SWEEP, L"Pulse channel sweep unit"); add(e, IDM_BGPAUSE, L"Pause when the window is not active"); { HMENU rw = sub(e, L"Re&wind (hold R)"); for (int i = 0; i < 5; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d seconds of history", REWINDS[i]); add(rw, IDM_REWIND + i, i == 0 ? L"Off" : b); } }
     HMENU v = sub(hMenu, L"&Video"); HMENU sc = sub(v, L"&Window size"); for (int i = 1; i <= SCALES; i++) { wchar_t b[16]; _snwprintf(b, 16, L"%dx", i); add(sc, IDM_SCALE + i, b); }
     add(v, IDM_FULLSCREEN, L"&Full screen\tF11"); add(v, IDM_INTSCALE, L"Integer scaling"); add(v, IDM_BILINEAR, L"Smooth scaling (bilinear)");
     HMENU as = sub(v, L"&Aspect ratio"); add(as, IDM_ASPECT + 0, L"Square pixels (1:1)"); add(as, IDM_ASPECT + 1, L"NTSC (8:7 pixels)"); add(as, IDM_ASPECT + 2, L"4:3"); HMENU ov = sub(v, L"&Overscan"); add(ov, IDM_OVERSCAN + 0, L"Shown (full 256x240)"); add(ov, IDM_OVERSCAN + 1, L"Hide top and bottom 8 px"); add(ov, IDM_OVERSCAN + 2, L"Hide all four sides 8 px");
@@ -287,6 +298,14 @@ static void updateMenus() {
       AppendMenuW(hSbMenu, MF_STRING | (sbx ? 0 : MF_GRAYED), IDM_SBREWIND, L"Rewind tape"); AppendMenuW(hSbMenu, MF_STRING | (sbx ? 0 : MF_GRAYED), IDM_SBPREV, L"Wind to previous page"); AppendMenuW(hSbMenu, MF_STRING | (sbx ? 0 : MF_GRAYED), IDM_SBNEXT, L"Wind to next page");
       AppendMenuW(hSbMenu, MF_SEPARATOR, 0, nullptr); int cv = cfg.geti("sb_vol", 50);
       for (int i = 0; i < 4; i++) { wchar_t t[40]; _snwprintf(t, 40, L"Tape audio level %d%%", SBVOLS[i]); AppendMenuW(hSbMenu, MF_STRING | (cv == SBVOLS[i] ? MF_CHECKED : 0), IDM_SBVOL + i, t); } }
+    while (GetMenuItemCount(hAnimMenu) > 0) DeleteMenu(hAnimMenu, 0, MF_BYPOSITION);
+    { bool an = nes::animIsActive(); auto st = nes::animStatus(); wchar_t b[200];
+      if (an) _snwprintf(b, 200, L"Frame %d of %d   %d:%02d / %d:%02d%s%s", st.frame + 1, st.frames, (int)st.seconds / 60, (int)st.seconds % 60, (int)st.totalSeconds / 60, (int)st.totalSeconds % 60, st.hasNsf ? L"   NSF" : L"", st.hasPcm ? L"   PCM" : L"");
+      else wcscpy(b, L"Open a .nesanim file (File > Convert a GIF... makes one)");
+      AppendMenuW(hAnimMenu, MF_STRING | MF_GRAYED, 0, b); AppendMenuW(hAnimMenu, MF_SEPARATOR, 0, nullptr);
+      AppendMenuW(hAnimMenu, MF_STRING | (an ? 0 : MF_GRAYED), IDM_ANIMRESTART, L"Restart the animation"); AppendMenuW(hAnimMenu, MF_STRING | (an ? 0 : MF_GRAYED), IDM_ANIMINFO, L"Information about this animation...");
+      AppendMenuW(hAnimMenu, MF_STRING | (cfg.geti("anim_filepal", 1) ? MF_CHECKED : 0), IDM_ANIMPAL, L"Use the palette stored in the file"); AppendMenuW(hAnimMenu, MF_SEPARATOR, 0, nullptr); int cv = cfg.geti("anim_vol", 50);
+      for (int i = 0; i < 4; i++) { wchar_t t[40]; _snwprintf(t, 40, L"PCM audio level %d%%", SBVOLS[i]); AppendMenuW(hAnimMenu, MF_STRING | (cv == SBVOLS[i] ? MF_CHECKED : 0), IDM_ANIMVOL + i, t); } }
 }
 static void fdsInsert(int side) { nes::fdsInsertNow(side); setStatus(L"Inserted " + W(nes::fdsSideName(side)) + L"."); }
 static void fdsFlip() {
@@ -341,13 +360,18 @@ static void doCommand(int id) {
     if (id >= IDM_TPMODE && id < IDM_TPMODE + 3) { cfg.set("tp_mode", (int)(id - IDM_TPMODE)); return; }
     if (id >= IDM_TPCH && id < IDM_TPCH + 3) { cfg.set("tp_channel", (int)(id - IDM_TPCH) - 1); return; }
     if (id >= IDM_W2SBCH && id < IDM_W2SBCH + 3) { cfg.set("w2s_channel", (int)(id - IDM_W2SBCH) - 1); return; }
+    if (id >= IDM_ANIMVOL && id < IDM_ANIMVOL + 4) { cfg.set("anim_vol", SBVOLS[id - IDM_ANIMVOL]); nes::animSetVolume(SBVOLS[id - IDM_ANIMVOL] / 100.0); return; }
     if (id >= IDM_SBVOL && id < IDM_SBVOL + 4) { cfg.set("sb_vol", SBVOLS[id - IDM_SBVOL]); nes::sbSetVolume(SBVOLS[id - IDM_SBVOL] / 100.0); return; }
     std::wstring p;
     switch (id) {
-        case IDM_OPEN: if (pickFile(false, L"NES / FDS / Study Box (*.nes;*.fds;*.studybox;*.zip)\0*.nes;*.fds;*.studybox;*.zip;*.unf\0Study Box tape recording to convert (*.wav)\0*.wav\0All files\0*.*\0", L"nes", p)) openGame(p); break;
+        case IDM_OPEN: if (pickFile(false, L"NES / FDS / Study Box / animation (*.nes;*.fds;*.studybox;*.nesanim;*.zip)\0*.nes;*.fds;*.studybox;*.nesanim;*.zip;*.unf\0Study Box tape recording to convert (*.wav)\0*.wav\0Animated GIF or NSF tune to convert to .nesanim (*.gif;*.nsf)\0*.gif;*.nsf\0All files\0*.*\0", L"nes", p)) openGame(p); break;
         case IDM_EXIT: DestroyWindow(hMain); break;
         case IDM_FDSBIOS: if (pickFile(false, L"FDS BIOS (disksys.rom)\0*.rom;*.bin;*.nes\0All files\0*.*\0", L"rom", p)) if (loadFdsBios(p, false) && !pendingFds.empty()) { std::wstring q = pendingFds; pendingFds.clear(); openGame(q); } break;
         case IDM_SBBIOS: if (pickFile(false, L"Study Box BIOS (StudyBox.bin)\0*.bin;*.rom;*.nes\0All files\0*.*\0", L"bin", p)) if (loadStudyBios(p, false) && !pendingStudy.empty()) { std::wstring q = pendingStudy; pendingStudy.clear(); openGame(q); } break;
+        case IDM_ANIMCONV: convertAnimationFiles(tools::AnimPrefill()); break;
+        case IDM_ANIMRESTART: nes::animRestart(); audio::clear(); setStatus(L"Animation restarted."); break;
+        case IDM_ANIMINFO: if (nes::animIsActive()) msgBox(W(nes::animInfo()), MB_ICONINFORMATION); break;
+        case IDM_ANIMPAL: cfg.set("anim_filepal", cfg.geti("anim_filepal", 1) ? 0 : 1); if (nes::animIsActive()) applyAnimPalette(); break;
         case IDM_W2SB: if (pickFile(false, L"Study Box tape recording (*.wav)\0*.wav\0All files\0*.*\0", L"wav", p)) convertWavRecording(p); break;
         case IDM_TPREP: if (pickFile(false, L"Sound or tape recording (*.wav)\0*.wav\0All files\0*.*\0", L"wav", p)) prepareWavRecording(p); break;
         case IDM_TPLEVEL: cfg.set("tp_level", cfg.geti("tp_level", 1) ? 0 : 1); break;
@@ -395,7 +419,7 @@ static void doCommand(int id) {
         case IDM_MOVIE_STOP: nes::movieStop(false); setStatus(L"Movie stopped. You have control."); break;
         case IDM_MOVIE_OFFSET: { double v = cfg.getd("tas_offset", -2.5); if (tools::promptNumber(hMain, L"Movie input offset", L"Frames (negative = input is applied earlier; fractions allowed):", v)) { cfg.setd("tas_offset", v); nes::tasOffset = v; } break; }
         case IDM_KEYS: msgBox(L"Ctrl+O  open a game\nCtrl+R  reset    Ctrl+Shift+R  power cycle\nPause / Ctrl+P  pause\nF5 / F7  quick save / load (slot chosen in File > Select slot)\nTab (hold)  fast forward x4\nF11 / Alt+Enter  full screen (Esc leaves it)\nF12  screenshot    F9  record GIF\nCtrl+K  cheats    Ctrl+H  memory viewer    Ctrl+T  PPU viewer    Ctrl+E  tile editor\nCtrl+D  switch FDS disk side\nHold R  rewind (Emulation > Rewind sets the length)\n\nDefault pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start.\nDefault pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select.\nChange them in Input > Configure controllers.", MB_ICONINFORMATION); break;
-        case IDM_ABOUT: msgBox(std::wstring(L"FlipNES ") + APP_VERSION + L"\n\nA native Windows port of the FlipNES emulator: the cycle-level CPU, PPU and APU core, the mappers (0, 1, 2, 3, 4, 5, 63, 90 ported; about 125 more through the generic mapper engine, see the README), the Famicom Disk System and EPSM audio are translated from the original JavaScript and checked against it frame by frame.\n\nData folder: " + dataDir, MB_ICONINFORMATION); break;
+        case IDM_ABOUT: msgBox(std::wstring(L"FlipNES ") + APP_VERSION + L"\n\nA native Windows port of the FlipNES emulator: the cycle-level CPU, PPU and APU core, the mappers (0, 1, 2, 3, 4, 5, 63, 90 ported; about 140 more through the generic mapper engine, see the README), the Famicom Disk System and EPSM audio are translated from the original JavaScript and checked against it frame by frame.\n\nData folder: " + dataDir, MB_ICONINFORMATION); break;
     }
 }
 
@@ -479,7 +503,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
             if (nes::movieActive()) setPart(3, W(nes::movieStatus()));
         } else { acc = 0; if (!romActive()) {} }
         double el = (double)(now.QuadPart - fpsT0.QuadPart) / qpcFreq.QuadPart;
-        if (el >= 1.0) { fpsVal = fpsFrames / el; fpsFrames = 0; fpsT0 = now; if (fpsShow && romActive() && active) { wchar_t b[32]; _snwprintf(b, 32, L"%.1f fps", fpsVal); setPart(2, b); } else if (!active) setPart(2, nes::paused ? L"paused" : L""); setPart(1, romActive() ? std::wstring(nes::reg ? L"PAL" : L"NTSC") + L"  mapper " + std::to_wstring(nes::mapper) : L""); if (!nes::movieActive() && romActive()) setPart(3, L""); }
+        if (el >= 1.0) { fpsVal = fpsFrames / el; fpsFrames = 0; fpsT0 = now; if (fpsShow && romActive() && active) { wchar_t b[32]; _snwprintf(b, 32, L"%.1f fps", fpsVal); setPart(2, b); } else if (!active) setPart(2, nes::paused ? L"paused" : L""); setPart(1, romActive() ? std::wstring(nes::reg ? L"PAL" : L"NTSC") + (nes::animIsActive() ? std::wstring(L"  animation") : L"  mapper " + std::to_wstring(nes::mapper)) : L""); if (!nes::movieActive() && romActive()) setPart(3, L""); }
         if (statusUntil && GetTickCount() > statusUntil) { statusUntil = 0; SendMessageW(hStatus, SB_SETTEXTW, 0, (LPARAM)L""); }
         if (batteryDirty && GetTickCount() - lastSave > 30000) { saveBattery(); lastSave = GetTickCount(); }
         MsgWaitForMultipleObjectsEx(0, nullptr, active ? 1 : 15, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
