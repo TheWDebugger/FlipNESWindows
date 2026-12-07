@@ -20,7 +20,7 @@
 #include <cstdio>
 #include <cstring>
 
-#define APP_VERSION L"2.0 (port of FlipNES 1.95)"
+#define APP_VERSION L"2.1 (port of FlipNES 1.95)"
 
 HWND hMain = nullptr; HINSTANCE hInst = nullptr; Ini cfg; std::wstring dataDir;
 
