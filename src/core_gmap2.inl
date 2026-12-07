@@ -3,14 +3,15 @@
 namespace nes {
 
 static void gUpd3(); static void gWr3(int a, int d); static int gRd3(int a); static void g234(int a, int v); static void gSoftReset();   // mappers added in core_gmap3.inl
-static const int G_MMC3CLONES[] = {12, 44, 45, 47, 49, 52, 74, 115, 118, 119, 189, 191, 192, 194, 195, 205, 245, 250};
+static const int G_MMC3CLONES[] = {12, 37, 44, 45, 47, 49, 52, 74, 115, 118, 119, 189, 191, 192, 194, 195, 205, 245, 250};
 static bool gIsMmc3Clone() { for (int m : G_MMC3CLONES) if (m == mapper) return true; return false; }
 static void gInitSup() {
     static const int L[] = {7, 9, 10, 11, 13, 16, 18, 19, 21, 22, 23, 24, 25, 26, 30, 31, 32, 33, 34, 38, 40, 42, 46, 47, 48, 50, 58, 61, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
         80, 82, 85, 86, 87, 88, 89, 92, 93, 94, 95, 96, 97, 107, 112, 113, 118, 119, 133, 140, 144, 145, 146, 148, 152, 153, 154, 158, 159, 177, 180, 184, 185, 189, 192, 194, 195, 200, 201, 202, 203,
         206, 207, 210, 212, 225, 226, 229, 232, 240, 241, 242, 250, 255,
         12, 28, 29, 39, 41, 44, 45, 52, 59, 81, 91, 115, 117, 143, 149, 156, 171, 191, 193, 205, 216, 227, 228, 231, 245, 246,
-        6, 8, 15, 17, 49, 60, 108, 111, 125, 179, 188, 214, 230, 233, 234, 244};
+        6, 8, 15, 17, 49, 60, 108, 111, 125, 179, 188, 214, 230, 233, 234, 244,
+        36, 37, 43, 57, 62, 142, 190};
     for (int m : L) gSup[m] = true;
 }
 
@@ -29,10 +30,14 @@ static void gm3Upd() {
     case 49: pm = 0x0f; pbase = (g.r[0] & 0xc0) >> 2; cm = 0x7f; cbase = (g.r[0] & 0xc0) << 1; break;
     case 245: pm = 0x3f; pbase = (R[0] & 2) << 5; break;
     case 191: cm = 0x7f; break;
+    case 37: cm = 0x7f; cbase = (g.r[0] >> 2 & 1) << 7; break;
     case 118: cm = 0x7f; break;
     case 119: cm = 0x3f; break;
     }
-    auto pb = [&](int b) { return (b & pm) | pbase; };
+    int q37 = g.r[0] & 7;
+    auto pb = [&](int b) {
+        if (mapper == 37) { int q01 = (q37 & 1) && (q37 >> 1 & 1), q2 = q37 >> 2 & 1; return (b & 7) | ((q01 | (q2 & (b >> 3 & 1))) << 3) | (q2 << 4); }
+        return (b & pm) | pbase; };
     int b6 = pb(R[6] & 0x3f), b7 = pb(R[7] & 0x3f), m2 = pb(n8 - 2), lst = pb(n8 - 1);
     if (!s) { gp8(0, b6); gp8(2, m2); } else { gp8(0, m2); gp8(2, b6); }
     gp8(1, b7); gp8(3, lst);
@@ -64,6 +69,7 @@ static void gm3Wr(int a, int d) {
         if (mapper == 115) { if (!(a & 1)) g.r[0] = d; else g.r[1] = d; gm3Upd(); return; }
         if (mapper == 205) { g.r[0] = d & 3; gm3Upd(); return; }
         if (mapper == 49) { g.r[0] = d; gm3Upd(); return; }
+        if (mapper == 37) { g.r[0] = d & 7; gm3Upd(); return; }
     }
     if (mapper == 44 && a >= 0x8000 && (a & 0xe001) == 0xa001) { g.r[0] = d & 7; }
     if (a < 0x8000) return;
@@ -74,7 +80,7 @@ static void gm3Wr(int a, int d) {
 }
 
 // ---- slot rebuild --------------------------------------------------------------------------------------------
-static bool gLineCalc() { return gIsMmc3Clone() || mapper == 48 || mapper == 91 || mapper == 117 || ((mapper == 64 || mapper == 158) && !(gs.irqCtl & 1)); }
+static bool gLineCalc() { return gIsMmc3Clone() || mapper == 48 || (mapper == 91 && gSub != 1) || mapper == 117 || ((mapper == 64 || mapper == 158) && !(gs.irqCtl & 1)); }
 static void gUpd() {
     Gs& g = gs; int* r = g.r;
     g.p6 = -1; gp32(0); gc8(0);
@@ -154,7 +160,11 @@ static void gUpd() {
     case 21: case 22: case 23: case 25: {
         bool v2 = mapper == 22 || (gSub == 3 && (mapper == 23 || mapper == 25)); int sw = r[19] & 2;
         gp8(0, sw ? -2 : r[0] & 31); gp8(1, r[1] & 31); gp8(2, sw ? r[0] & 31 : -2); gp8(3, -1);
-        for (int k = 0; k < 8; k++) { int b = (r[2 + 2 * k] & 15) | (r[3 + 2 * k] & 31) << 4; if (mapper == 22) b >>= 1; gc1(k, b); }
+        for (int k = 0; k < 8; k++) {
+            int b = (r[2 + 2 * k] & 15) | (r[3 + 2 * k] & 31) << 4; if (mapper == 22) b >>= 1; gc1(k, b);
+            if (gCramBase >= 0 && ((gOrig == 252 && (b == 6 || b == 7)) || (gOrig == 253 && (b == 4 || b == 5)))) g.c[k] = gCramBase + ((b & 1) << 10);
+        }
+        if (gOrig == 183) g.p6 = P4((r[20] & 15) * 2);
         gmir(v2 ? r[18] & 1 : r[18] & 3); break; }
     case 24: case 26: {
         gp16(0, r[0] & 15); gp8(2, r[1] & 31); gp8(3, -1); int cm = r[10] & 3;
@@ -343,6 +353,7 @@ static void gWr(int a, int d) {
         }
         break;
     case 21: case 22: case 23: case 25:
+        if (gOrig == 183 && a >= 0x6000 && a < 0x8000) { r[20] = a & 15; gUpd(); }
         if (hi) {
             int ra = gVrcAddr(a), lo = ra & 3;
             switch (ra & 0xf000) {
@@ -500,13 +511,18 @@ static void gCycle() {
     case 65: if (g.irqEn && g.irqCnt) { if (--g.irqCnt == 0) { irq = 1; g.irqEn = 0; } } break;
     case 67: if (g.irqEn) { g.irqCnt = (g.irqCnt - 1) & 0xffff; if (g.irqCnt == 0xffff) { irq = 1; g.irqEn = 0; } } break;
     case 69: if (g.r[13] & 0x80) { g.irqCnt = (g.irqCnt - 1) & 0xffff; if (g.irqCnt == 0xffff && (g.r[13] & 1)) irq = 1; } break;
-    case 73:
+    case 73: case 142:
         if (g.irqCtl & 2) {
             if (g.irqCtl & 4) { int lo = (g.irqCnt & 255) + 1; if (lo > 255) { g.irqCnt = (g.irqCnt & 0xff00) | (g.irqLat & 255); irq = 1; } else g.irqCnt = (g.irqCnt & 0xff00) | lo; }
             else { if (g.irqCnt == 0xffff) { g.irqCnt = g.irqLat; irq = 1; } else g.irqCnt++; }
         }
         break;
-    case 40: case 50: if (g.irqEn && ++g.irqCnt == 4096) { irq = 1; g.irqEn = 0; } break;
+    case 40: case 43: case 50: if (g.irqEn && ++g.irqCnt == 4096) { irq = 1; g.irqEn = 0; } break;
+    case 117: if (mlat == 0) irq = 0; else if (irq && men) men = 0; break;
+    case 91:
+        if (gSub == 1) { if (g.irqEn) { g.irqPre = (g.irqPre + 1) & 3; if (!g.irqPre) { g.irqCnt -= 5; if (g.irqCnt <= 0) { g.irqCnt = 0; irq = 1; g.irqEn = 0; } } } }
+        else if (irq && men) men = 0;
+        break;      // one-shot, and never with a zero latch
     case 6: case 17: if (g.irqEn) { g.irqCnt = (g.irqCnt + 1) & 0xffff; if (!g.irqCnt) { irq = 1; g.irqEn = 0; } } break;
     case 42: if (g.irqEn) { g.irqCnt = (g.irqCnt + 1) & 0x7fff; irq = (g.irqCnt & 0x6000) == 0x6000; } break;
     case 64: case 158: if (g.irqCtl & 1) { g.irqPre = (g.irqPre + 1) & 3; if (!g.irqPre) mmcClk(); } break;
@@ -519,38 +535,38 @@ static void gReset() {
     memset(&gs, 0, sizeof gs); gs.wen = 1; gs.p6 = -1; gs.lat[0] = gs.lat[1] = 1; gAo = 0;
     switch (mapper) {
     case 16: case 159: gs.wen = 0; gs.ee[7] = mapper == 159 ? 1 : 2; gs.ee[4] = 1; break;
-    case 38: case 40: case 42: case 46: case 47: case 50: case 85: case 86: case 87: case 140: case 184: case 45: case 49: case 52: case 115: case 205: case 91: case 193: case 41: gs.wen = 0; break;
+    case 23: if (gOrig == 183) gs.wen = 0; break;
+    case 38: case 40: case 42: case 46: case 47: case 50: case 85: case 86: case 87: case 140: case 184: case 37: case 45: case 49: case 52: case 115: case 205: case 91: case 193: case 41: gs.wen = 0; break;
     case 31: gs.r[7] = -1; break;
     case 185: gs.r[1] = 1; break;
     case 19: { int b = gHdrMir == 0 ? 0 : 1; for (int i = 0; i < 4; i++) gs.r[11 + i] = 0xe0 | (gHdrMir == 0 ? (i & 1) : (i >> 1)); (void)b; break; }
     case 77: gmir(4); break;
     case 28: gs.r[2] = 0x3f; gs.r[3] = 0xff; break;
-    case 117: gs.r[3] = -1; break;
     case 246: gs.r[3] = -1; break;
     case 17: gs.r[3] = -1; break;
     case 230: gs.r[1] = 1; break;
-    case 108: case 125: case 111: gs.wen = 0; break;
+    case 108: case 125: case 111: case 36: case 43: case 142: gs.wen = 0; break;
     }
     gmir(gHdrMir); if (mapper == 156) gmir(2); gUpd();
 }
 static void gClear() { gm = false; gLine = false; gLatch = false; gCycOn = false; gCramBase = -1; gCramKB = 0; gAo = 0; }
 static void gSetup(const u8* d, bool n2, int mp) {
     gInitSup(); gClear(); gm = true; mapper = mp;
-    gSub = n2 ? d[8] >> 4 : 0; gHdrFour = (d[6] & 8) != 0; gHdrMir = gHdrFour ? 4 : ((d[6] & 1) ? 0 : 1);
+    gSub = n2 ? d[8] >> 4 : 0; if (gOrig == 27) gSub = 1; else if (gOrig == 183 || gOrig == 252 || gOrig == 253) gSub = 2; gHdrFour = (d[6] & 8) != 0; gHdrMir = gHdrFour ? 4 : ((d[6] & 1) ? 0 : 1);
     gLatch = (mp == 9 || mp == 10);
     if (chrRam) {
         size_t sz = 8192; if (mp == 13) sz = 16384; else if (mp == 30 || mp == 96 || mp == 28 || mp == 29 || mp == 6 || mp == 8 || mp == 17 || mp == 111) sz = 32768;
         if (n2 && (d[11] & 15)) sz = std::max<size_t>(sz, (size_t)64 << (d[11] & 15));
         chr.assign(sz, 0);
     } else {
-        int kb = mp == 77 ? 6 : mp == 119 ? 8 : mp == 74 ? 2 : mp == 192 ? 4 : mp == 194 ? 2 : mp == 195 ? 4 : mp == 191 ? 2 : 0;
+        int kb = mp == 77 ? 6 : mp == 119 ? 8 : mp == 74 ? 2 : mp == 192 ? 4 : mp == 194 ? 2 : mp == 195 ? 4 : mp == 191 ? 2 : (gOrig == 252 || gOrig == 253) ? 2 : 0;
         if (kb) { gCramBase = (int)chr.size(); gCramKB = kb; chr.resize(chr.size() + kb * 1024, 0); }
     }
     size_t ws = 8192;
     if (n2) { size_t a = (d[10] & 15) ? ((size_t)64 << (d[10] & 15)) : 0, b = (d[10] >> 4) ? ((size_t)64 << (d[10] >> 4)) : 0; if (a + b > ws) ws = std::min<size_t>(a + b, 1u << 20); }
     sram.assign(ws, 0); hasRam = 1;
     if (mp == 16) { sram.assign(256, 0); hasBattery = true; } else if (mp == 159) { sram.assign(128, 0); hasBattery = true; }
-    gCycOn = false; static const int CY[] = {6, 17, 16, 18, 19, 21, 22, 23, 24, 25, 26, 40, 42, 50, 64, 65, 67, 69, 73, 85, 153, 158, 159};
+    gCycOn = false; static const int CY[] = {6, 17, 43, 91, 117, 142, 16, 18, 19, 21, 22, 23, 24, 25, 26, 40, 42, 50, 64, 65, 67, 69, 73, 85, 153, 158, 159};
     for (int m : CY) if (m == mp) gCycOn = true;
 }
 

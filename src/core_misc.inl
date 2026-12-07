@@ -111,7 +111,7 @@ static bool loadRomImpl(const uint8_t* d, size_t n, std::string& err) {
     if (isStudyBoxBios(d, n)) { std::string info; sbSetBios(d, n, info); err = info; return false; }
     if (n < 16 || d[0] != 78 || d[1] != 69 || d[2] != 83 || d[3] != 26) { err = "That file is not a valid iNES (.nes) ROM."; return false; }
     bool n2 = (d[7] & 12) == 8; int pbk = d[4] | (n2 && (d[9] & 15) != 15 ? (d[9] & 15) << 8 : 0), cb = d[5], mp = d[6] >> 4 | (d[7] & 0xf0) | (n2 ? (d[8] & 15) << 8 : 0);
-    gInitSup(); if (mp == 155) mp = 1; else if (mp == 35 || mp == 209 || mp == 211) mp = 90; else if (mp == 213) mp = 58; else if (mp == 151) mp = 75;   // 155 = MMC1A, 35/209/211 = J.Y. Company variants
+    gInitSup(); gOrig = mp; if (mp == 155) mp = 1; else if (mp == 35 || mp == 209 || mp == 211) mp = 90; else if (mp == 213) mp = 58; else if (mp == 151) mp = 75; else if (mp == 27 || mp == 183 || mp == 252 || mp == 253) mp = 23;   // 155 = MMC1A, 35/209/211 = J.Y. Company variants
     if (mp == 186) { err = "This is the Study Box BIOS cartridge, which is useless on its own. Use File > Load Study Box BIOS, then open a .studybox tape."; return false; }
     bool gok = mp < 256 && gSup[mp];
     if (!(mp == 0 || mp == 1 || mp == 2 || mp == 3 || mp == 4 || mp == 5 || mp == 63 || mp == 90 || gok)) { err = "Mapper " + std::to_string(mp) + " is not supported (see README: supported mappers)."; return false; }

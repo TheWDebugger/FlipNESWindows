@@ -28,6 +28,7 @@ struct Gs {
 static int gHdrMir = 0, gSub = 0, gCramBase = -1, gCramKB = 0;
 static Gs gs; static bool gm = false, gLine = false, gLatch = false, gCycOn = false, gNoLatch = false, gHdrFour = false;
 static double gSmT = 0, gAo = 0;
+static int gOrig = 0;                    // mapper number written in the file; differs from `mapper` for aliases (27, 183, 252, 253 run on the VRC2/4 code)
 static bool gSup[256];
 
 // ---- slot helpers -------------------------------------------------------------------------------------
@@ -78,12 +79,12 @@ static void gchrWr(int a, int d) {
 static int gNtRd(int a) {
     if (mapper == 96 && !gNoLatch && (a & 0x3ff) < 0x3c0) { gs.r[1] = a >> 8 & 3; gc4(0, (gs.r[0] & 4) | gs.r[1]); }
     int o = gs.n[a >> 10 & 3];
-    return o < 0 ? gRam(-o - 1)[a & 0x3ff] : CHR(o + (a & 0x3ff));
+    return o < 0 ? gRam(-o - 1)[a & 0x3ff] : CHR(o + (a & 0x3ff) + (mapper == 111 && (a & 0x1000) ? 4096 : 0));   // GTROM: $3000-$3EFF is its own RAM
 }
 static void gNtWr(int a, int d) {
     int o = gs.n[a >> 10 & 3];
     if (o < 0) gRam(-o - 1)[a & 0x3ff] = (u8)d;
-    else if ((size_t)(o + (a & 0x3ff)) < chr.size() && (chrRam || (gCramBase >= 0 && o + (a & 0x3ff) >= gCramBase))) chr[o + (a & 0x3ff)] = (u8)d;
+    else { if (mapper == 111 && (a & 0x1000)) o += 4096; if ((size_t)(o + (a & 0x3ff)) < chr.size() && (chrRam || (gCramBase >= 0 && o + (a & 0x3ff) >= gCramBase))) chr[o + (a & 0x3ff)] = (u8)d; }
 }
 
 // ---- Bandai serial EEPROM (24C01 mapper 159, 24C02 mapper 16) ------------------------------------------
