@@ -6,7 +6,7 @@ RC=${RC:-x86_64-w64-mingw32-windres}
 mkdir -p build
 $RC -I src/win src/win/flipnes.rc -O coff -o build/flipnes_res.o
 $CXX -std=c++17 -O2 -DUNICODE -D_UNICODE -DNOMINMAX -DWIN32_LEAN_AND_MEAN -Isrc \
-  src/nes_core.cpp src/win/main.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp src/win/rewind.cpp src/win/wavconv.cpp src/wav2studybox.cpp src/tapeprep.cpp build/flipnes_res.o \
+  src/nes_core.cpp src/win/main.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp src/win/rewind.cpp src/win/wavconv.cpp src/win/animconv.cpp src/wav2studybox.cpp src/tapeprep.cpp src/nesanim_conv.cpp build/flipnes_res.o \
   -o build/FlipNES.exe -static -static-libgcc -static-libstdc++ -mwindows \
   -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -lwinmm -lshell32
 echo "built build/FlipNES.exe"

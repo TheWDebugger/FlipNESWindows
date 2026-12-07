@@ -44,7 +44,7 @@ XInput gamepads (first = player 1, second = player 2) with a rebinding window, f
 
 ## Supported mappers
 
-Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (35/209/211 run on the 90 code, 155 on the MMC1 code, 213 on the 58 code).
+Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (35/209/211 run on the 90 code, 155 on the MMC1 code, 213 on the 58 code, 151 on the VRC1 code).
 `.fds` disks (mapper 20) and the Study Box (186) have their own sections.
 
 Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from each mapper's registers):
@@ -61,12 +61,17 @@ Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from e
 | Irem, Jaleco, Bandai | 32 (G-101), 65 (H3001), 18 (SS88006), 16, 153, 159 (FCG / LZ93D50 with the 24C01/24C02 EEPROM, saved in the `.sav`) |
 | Tengen RAMBO-1 | 64, 158 |
 | Other | 40, 42, 50 (SMB2j pirate conversions, with their IRQs), 112 (Asder) |
-| MMC3 look-alikes (share the MMC3 core) | 12, 44, 45, 47, 52, 74, 115, 118 (TxSROM), 119 (TQROM), 189, 191, 192, 194, 195, 205, 245, 250 |
-| Second batch (`src/core_gmap3.inl`) | 28 (Action 53), 29, 39, 41, 59, 81, 91, 117, 143, 149, 156, 171, 193, 216, 227, 228, 231, 246; 213 runs as 58 |
+| MMC3 look-alikes (share the MMC3 core) | 12, 44, 45, 47, 49, 52, 74, 115, 118 (TxSROM), 119 (TQROM), 189, 191, 192, 194, 195, 205, 245, 250 |
+| Second and third batch (`src/core_gmap3.inl`) | 28 (Action 53), 29, 39, 41, 59, 81, 91, 117, 143, 149, 156, 171, 193, 216, 227, 228, 231, 246; 6, 8, 17 (Front Fareast Magic Card, with IRQ), 15, 60, 108, 111 (GTROM), 125, 179, 188, 214, 230, 233, 234, 244; reset-button multicarts 60, 230, 233, 234 react to `softReset()`; 151 runs as VRC1 and 213 as 58 |
 
-**Not supported** (loading shows "Mapper N is not supported"): 6, 8, 14-15, 17, 27, 36-37, 43, 49, 51, 53-57, 60, 62, 83-84, 98-106, 108-111, 114, 116, 120-132, 134-139, 141-142, 147, 150-151, 157, 160-170, 172-176, 178-179, 181-183, 187-188, 190, 196-199, 204, 208, 214-215, 217-224, 230, 233-239, 243-244, 247-249, 251-254. NES 2.0 mappers above 255 are not supported either.
-Most of these are obscure unlicensed boards, multicart ASICs that need a reset counter or a protection chip, or boards whose behaviour I could not
-reproduce from memory with confidence (for example 14, 15, 36, 37, 43, 49, 51, 83, 105, 111, 116, 136-139, 141, 147, 150, 163-165, 187, 208, 234-239, 243, 252-254).
+**Not supported** (loading shows "Mapper N is not supported"): 14, 27, 36-37, 43, 51, 53-57, 62, 83-84, 98-106, 109-110, 114, 116, 120-124, 126-132, 134-139, 141-142, 147, 150, 157, 160-170, 172-176, 178, 181-183, 187, 190, 196-199, 204, 208, 215, 217-224, 235-239, 243, 247-249, 251-254. NES 2.0 mappers above 255 are not supported either.
+These are mostly obscure unlicensed boards, multicart ASICs with protection chips, and boards whose registers I could not reconstruct with any confidence
+(for example 14, 36, 37, 43, 51, 57, 83, 105, 116, 136-139, 141, 147, 150, 157, 163-165, 187, 208, 235-239, 243, 252-254). Several numbers in the list
+are also unassigned or only exist for non-NES hardware (Vs. System 99, etc.).
+
+**Best-effort mappers.** These were reconstructed from memory of the NESdev wiki / other emulators without a second source and are the most likely to be
+wrong in some detail: 6, 8, 15, 17, 41, 49, 60, 91, 108, 111, 117, 125, 179, 188, 214, 227, 228, 230, 233, 234, 244 (and the aliases 151 = VRC1, 213 = 58). If a game on one
+of these misbehaves, suspect the mapper first.
 
 How reliable is it? Banking, mirroring and IRQ behaviour of every mapper above is covered by `tests/mappers.cpp` (a synthetic ROM whose banks are numbered, driven
 by the register sequences from the NESdev wiki, plus a garbage-write smoke run of every mapper under AddressSanitizer / UBSan, a save-state round trip, and random 6502 code
@@ -140,6 +145,24 @@ Self-test (no BIOS needed): `extras/studybox_selftest/` holds a synthetic BIOS a
 if banking, nametables, CHR-RAM and the whole cassette protocol (all seven drive commands, IRQ-driven reading, tape end, audio) behave, **red** if not.
 `g++ -std=c++17 -O2 -w tests/studybox.cpp src/nes_core.cpp -o /tmp/sbtest && /tmp/sbtest DIR` (DIR from `python3 tools/mkstudybox.py DIR --ffmpeg`) runs 22 checks.
 
+## NES animations (`.nesanim`)
+
+A `.nesanim` file plays an animated **GIF** (256x240, drawn with a NES palette) together with **NSF** audio and/or **PCM** audio from a `.wav`. Open it like a game
+(File > Open, drag and drop). The picture is stored as NES palette indices; an NSF runs on the emulated 2A03 (through a small driver in a mapper 31 cartridge), PCM is mixed
+into the output. Format description: `docs/NESANIM_FORMAT.md`.
+
+**Making one** (Windows): File > **Convert a GIF (+ NSF / .wav) to .nesanim...** (or drop a `.gif` or `.nsf` on the window). Pick the GIF, optionally a tune (and song number)
+and/or a `.wav`, choose how the picture and audio loop, and press Convert. The **palette detector** compares the GIF's colours with every palette FlipNES knows and picks the best
+match ("Detect palette" shows the ranking); a GIF that is not 256x240 can be scaled to fit, stretched, centred or refused. Without Windows: `tools/nesanim_cli.cpp`.
+
+**Playing**: Emulation > Animation shows the position, restarts the animation (also Ctrl+R), shows the file's information, switches the stored palette on or off, and sets the PCM
+level. Save states, rewind, fast forward, screenshots, GIF recording and the display filters work as for a game.
+
+Limits: NSF **expansion chips (VRC6, VRC7, FDS, MMC5, Namco 163, Sunsoft 5B) are not played** (the converter warns; the standard channels are); NSFs that load below $8000 are refused;
+the Windows dialog was compiled and linked but could not be run when this was written (no Windows machine), while the converter, the palette detector and the playback are tested on Linux
+(`python3 tests/test_nesanim.py`, needs numpy and Pillow: GIF decoding checked against Pillow, palette detection, timing, NSF INIT/PLAY/banks/speed/PAL, PCM pitch, level and sync,
+the three loop modes, save states and 60 fuzzed files under ASan/UBSan).
+
 ## Accuracy checks (done on Linux, against the original JavaScript)
 
 The core builds without any Windows code. `tests/compare.py` generates ROMs for every supported mapper (a register fuzzer that pokes PPU/APU/mapper
@@ -161,6 +184,7 @@ build workflow is provided (the .wav converter and prepare dialogs, `src/win/wav
     src/win/                                              Win32 front end: main, tools (hex/PPU/cheats/video dialogs), video, audio (waveOut), input (keyboard + XInput), util (zip/PNG/GIF/ini)
     src/wav2studybox.cpp/.h, src/win/wavconv.cpp          Study Box recording (.wav) -> .studybox converter (portable decoder + FLAC encoder) and its Windows dialogs
     src/tapeprep.cpp/.h                                   .wav preparation for the converter: fix a recording / build a tape from a sound (portable)
+    src/nesanim.h/.inl, nesanim_conv.cpp/.h, core_anim.inl, src/win/animconv.cpp   .nesanim format, GIF/NSF/wav converter, playback, Windows dialog (tools/nesanim_cli.cpp = command line)
     ref/flipnes.js, ref/run_ref.js                        the original script and its headless runner (test oracle)
     tools/mkrom.py                                        6502 assembler + test ROM generator
     tests/                                                comparison, save-state, extras tests
