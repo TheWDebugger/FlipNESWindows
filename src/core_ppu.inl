@@ -5,6 +5,7 @@ static int ntA(int a) { int n = a >> 10 & 3; return ((one >= 0 ? one : vert ? (n
 static inline u8& ntRef(int a) { if (mapper == 186 && (a & 0x800)) return sbNtExt[a & 0x7ff]; return vram[ntA(a)]; }   // Study Box: nametables 2 and 3 live in their own RAM
 static int ppuRd(int a) {
     a &= 0x3fff;
+    if (vsOn && a >= 0x2000 && a < 0x3f00) return vsNt[a & 0xfff];
     if (gm) return a < 0x2000 ? gchrRd(a) : a < 0x3f00 ? gNtRd(a) : (a &= 31, (a & 0x13) == 0x10 ? pram[a & 15] : pram[a]);
     if (a < 0x2000) return CHR(mapper == 4 ? mmcChr(a) : mapper == 1 ? m1chr(a) : mapper == 90 ? jyC[a >> 10] + (a & 0x3ff) : mapper == 5 ? m5chr(a) : (mapper == 3 ? chrB << 13 : 0) + a);
     if (a < 0x3f00) return mapper == 90 ? jyNtRd(a) : mapper == 5 ? m5NtRd(a) : ntRef(a);
@@ -12,6 +13,7 @@ static int ppuRd(int a) {
 }
 static void ppuWr(int a, int d) {
     a &= 0x3fff;
+    if (vsOn && a >= 0x2000 && a < 0x3f00) { vsNt[a & 0xfff] = (u8)d; return; }
     if (gm) { if (a < 0x2000) gchrWr(a, d); else if (a < 0x3f00) gNtWr(a, d); else { a &= 31; if ((a & 0x13) == 0x10) a &= 15; pram[a] = (u8)d; } return; }
     if (a < 0x2000) {
         if (chrRam) { int i = mapper == 4 ? mmcChr(a) : mapper == 1 ? m1chr(a) : mapper == 90 ? jyC[a >> 10] + (a & 0x3ff) : mapper == 5 ? m5chr(a) : a; if ((size_t)i < chr.size()) chr[i] = (u8)d; }
@@ -33,6 +35,7 @@ static int ppuR(int r) {
     ppuSync();
     if (r == 2) {
         int s = vbl << 7 | s0 << 6 | ovf << 5 | (pb & 31);
+        if (vsOn && vsPpuT >= 9 && vsPpuT <= 11) s = vsPpuT == 9 ? (s & 0xc0) | 0x3d : (s & 0xe0) | (vsPpuT == 10 ? 0x1c : 0x1b);   // RC2C05 identification value
         int cur = pdotI() - 1;
         if (!vSetD && cur >= 82181) { vSetD = 1; nmi = 0; icN = 0; }
         else if (vSetD && cur <= 82183 && cur >= 82182) { nmi = 0; icN = 0; }
@@ -72,6 +75,7 @@ static int ppuR(int r) {
     return pb;
 }
 static void ppuW(int r, int d) {
+    if (vsOn && vsPpuT >= 8 && r < 2) r ^= 1;      // the RC2C05 swaps PPUCTRL and PPUMASK
     ppuSync(); pset(d, 255);
     if ((r < 2 || r == 5 || r == 6) && cyc < pRstUntil) return;
     switch (r) {
@@ -190,7 +194,8 @@ static void ppuRun(int tgt) {
                 else if (pre && x == 280) v = (v & ~0x7be0) | (t & 0x7be0);
                 else if (pre && x > 280 && x <= 304) v = (v & ~0x7be0) | (t & 0x7be0);
             }
-            if (pre && x == 339 && oddF && SL == 262 && (m & 8)) { x = 340; cur++; debt -= 1 / DOT; }
+            if (pre && x == 339 && oddF && SL == 262 && (m & 8) && !vsOn) {   // RGB PPUs never skip the dot
+                 x = 340; cur++; debt -= 1 / DOT; }
         }
         x++; cur++; if (x >= 341) { x = 0; y++; }
     }

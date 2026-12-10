@@ -59,6 +59,12 @@ static void gUpd3() {
         gc8((A >> 6 & 1) << 3 | (B >> 2 & 1) << 2 | lo);
         if (B & 0x10) gp32(P >> 1); else { gp16(0, P); gp16(2, P); }
         gmir(B & 8 ? 1 : 0); break; }
+    case 99: {                                           // Vs. System: $4016 bit 2 picks the 8 KB CHR bank (and, on the 40 KB Gumshoe board, the extra 8 KB PRG at $8000)
+        size_t n = prg.size();
+        if (n == 24576) { g.p[0] = g.p[1] = -1; gp8(1, 0); gp8(2, 1); gp8(3, 2); }          // 24 KB images sit at $A000-$FFFF
+        else if (n == 40960) { gp32(0); if (r[0] & 1) { g.p[0] = 32768; g.p[1] = 32768 + 4096; } }
+        if (chr.size() >= 16384) gc8(r[0] & 1);
+        break; }
     case 62: {                                           // Super 700-in-1: A~[. . p p p p p p M P O C C C C C], D~[. . . . . . c c]
         int a = r[0], prg = (a >> 6 & 1) << 6 | (a >> 8 & 63);
         if (a & 0x20) { gp16(0, prg); gp16(2, prg); } else gp32(prg >> 1);

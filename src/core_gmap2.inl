@@ -11,7 +11,7 @@ static void gInitSup() {
         206, 207, 210, 212, 225, 226, 229, 232, 240, 241, 242, 250, 255,
         12, 28, 29, 39, 41, 44, 45, 52, 59, 81, 91, 115, 117, 143, 149, 156, 171, 191, 193, 205, 216, 227, 228, 231, 245, 246,
         6, 8, 15, 17, 49, 60, 108, 111, 125, 179, 188, 214, 230, 233, 234, 244,
-        36, 37, 43, 57, 62, 142, 190};
+        36, 37, 43, 57, 62, 99, 142, 190};
     for (int m : L) gSup[m] = true;
 }
 
@@ -549,7 +549,7 @@ static void gReset() {
     }
     gmir(gHdrMir); if (mapper == 156) gmir(2); gUpd();
 }
-static void gClear() { gm = false; gLine = false; gLatch = false; gCycOn = false; gCramBase = -1; gCramKB = 0; gAo = 0; }
+static void gClear() { vsOn = false; gm = false; gLine = false; gLatch = false; gCycOn = false; gCramBase = -1; gCramKB = 0; gAo = 0; }
 static void gSetup(const u8* d, bool n2, int mp) {
     gInitSup(); gClear(); gm = true; mapper = mp;
     gSub = n2 ? d[8] >> 4 : 0; if (gOrig == 27) gSub = 1; else if (gOrig == 183 || gOrig == 252 || gOrig == 253) gSub = 2; gHdrFour = (d[6] & 8) != 0; gHdrMir = gHdrFour ? 4 : ((d[6] & 1) ? 0 : 1);

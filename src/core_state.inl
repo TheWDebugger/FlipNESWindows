@@ -26,7 +26,17 @@ static u32 emph(u32 c, int e) {
     if (e & 4) { r *= .75; g *= .75; }
     return 0xFF000000u | (u32)(int)b << 16 | (u32)(int)g << 8 | (u32)(int)r;
 }
-static inline u32 pcol(int v) { return (v >> 6) ? emph(PAL[v & 63], v >> 6) : PAL[v & 63]; }
+// ---- Vs. System state (logic in core_vs.inl) ----
+static bool vsOn = false;                         // a Vs. UniSystem ROM is loaded
+static int vsPpuT = 0, vsPpuAuto = 0, vsHw = 0;   // current / detected PPU type (NES 2.0 numbering), hardware type
+static bool vsSwap = false;                       // player 1 plays on $4017 (left stick) instead of $4016
+static bool vsSwapSS = true;                      // the Vs. sticks read button "1"/"2" where a NES pad has Select, so Start and Select trade places
+static int vsDipV = 0, vsCoinT[2] = {0, 0};       // DIP switches (bit 0 = switch 1), frames left on each "coin inserted" line
+static bool vsSvc = false;                        // service button held
+static u32 vsPalA[64];                            // palette of the RGB PPU
+static u8 vsNt[4096];                             // the Vs. board always has 4 KB of nametable RAM (4-screen)
+static inline u32 vsPcol(int v);
+static inline u32 pcol(int v) { if (vsOn) return vsPcol(v); return (v >> 6) ? emph(PAL[v & 63], v >> 6) : PAL[v & 63]; }
 
 std::vector<u8> romBytes; int romPrgOff = 0, romChrOff = 0;
 std::string romName = "game.nes", romId;

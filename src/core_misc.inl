@@ -27,6 +27,7 @@ static void reset_(bool clearSram) {
     if (mapper == 20) fdsReset();
     if (mapper == 186) sbReset();
     if (gm) gReset();
+    if (vsOn) vsReset();
     pc = rd16(0xfffc); intClr();
 }
 void hardReset() { movieStop(true); if (animOn) animTimeReset(); reset_(!hasBattery); }
@@ -44,7 +45,7 @@ void runFrame() {
     if (animOn) animPre();
     for (int sl = 0; sl < SL; sl++) {
         pdot = sl * 341 - debt * DOT; evNext = sl * 341 + 65; rstNext = sl * 341 + 257;
-        if (sl == 0) { if (tas) tas->armed = 1; vSetD = vClrD = nSet = sfD = 0; if (!chtRam.empty()) chtPoke(); oddF ^= 1; ey = ex = 0; }
+        if (sl == 0) { if (tas) tas->armed = 1; vSetD = vClrD = nSet = sfD = 0; if (!chtRam.empty()) chtPoke(); oddF ^= 1; ey = ex = 0; vsTick(); }
         else if (sl == 241) { tasTick(); if (!chtRam.empty()) chtPoke(); }
         if (mapper == 4 || gLine) mmcAt = (sl < 240 || sl == SL - 1) ? sl * 341 + 260 : -1;
         else if (mapper == 5) m5Line(sl);
@@ -111,10 +112,11 @@ static bool loadRomImpl(const uint8_t* d, size_t n, std::string& err) {
     if (isStudyBoxBios(d, n)) { std::string info; sbSetBios(d, n, info); err = info; return false; }
     if (n < 16 || d[0] != 78 || d[1] != 69 || d[2] != 83 || d[3] != 26) { err = "That file is not a valid iNES (.nes) ROM."; return false; }
     bool n2 = (d[7] & 12) == 8; int pbk = d[4] | (n2 && (d[9] & 15) != 15 ? (d[9] & 15) << 8 : 0), cb = d[5], mp = d[6] >> 4 | (d[7] & 0xf0) | (n2 ? (d[8] & 15) << 8 : 0);
-    gInitSup(); gOrig = mp; if (mp == 155) mp = 1; else if (mp == 35 || mp == 209 || mp == 211) mp = 90; else if (mp == 213) mp = 58; else if (mp == 151) mp = 75; else if (mp == 27 || mp == 183 || mp == 252 || mp == 253) mp = 23;   // 155 = MMC1A, 35/209/211 = J.Y. Company variants
+    gInitSup(); gOrig = mp; if ((d[7] & 3) == 1 && mp == 0) mp = 99; if (mp == 155) mp = 1; else if (mp == 35 || mp == 209 || mp == 211) mp = 90; else if (mp == 213) mp = 58; else if (mp == 151) mp = 75; else if (mp == 27 || mp == 183 || mp == 252 || mp == 253) mp = 23;   // 155 = MMC1A, 35/209/211 = J.Y. Company variants   // Vs. System boards without a daughterboard are listed as NROM (mapper 0): run them as 99
     if (mp == 186) { err = "This is the Study Box BIOS cartridge, which is useless on its own. Use File > Load Study Box BIOS, then open a .studybox tape."; return false; }
     bool gok = mp < 256 && gSup[mp];
     if (!(mp == 0 || mp == 1 || mp == 2 || mp == 3 || mp == 4 || mp == 5 || mp == 63 || mp == 90 || gok)) { err = "Mapper " + std::to_string(mp) + " is not supported (see README: supported mappers)."; return false; }
+    if (n2 && (d[7] & 3) == 1 && ((d[13] >> 4) == 5 || (d[13] >> 4) == 6)) { err = "This is a Vs. DualSystem game (it needs two consoles and two screens), which is not supported."; return false; }
     size_t off = 16 + (d[6] & 4 ? 512 : 0);
     auto slice = [&](size_t a, size_t len) { std::vector<u8> r; if (a < n) r.assign(d + a, d + std::min(n, a + len)); return r; };
     prg = slice(off, (size_t)pbk * 16384); off += (size_t)pbk * 16384;
@@ -126,6 +128,8 @@ static bool loadRomImpl(const uint8_t* d, size_t n, std::string& err) {
     romId = hex32(fnv32(prg.data(), prg.size())) + (chrRam ? std::string("r") : hex32(fnv32(chr.data(), chr.size())));
     if (n2 && (d[12] & 3) == 1 && !reg) setRegionImpl(1);
     if (gok) gSetup(d, n2, mp); else gClear();
+    if (!vsSetup(d, n2, err)) return false;
+    if (vsOn && !gm) { hasRam = 1; if (sram.size() < 8192) sram.assign(8192, 0); }
     romId = hex32(fnv32(prg.data(), prg.size())) + (chrRam ? std::string("r") : hex32(fnv32(chr.data(), chr.size())));
     movieStop(true); reset_(true); running = true; paused = false;
     return true;
@@ -306,6 +310,7 @@ static void serialize(Ser& s) {
         s.v(gs);
         if (!chrRam && gCramBase >= 0) { std::vector<u8> t; if (s.w_) t.assign(chr.begin() + gCramBase, chr.end()); s.vec(t); if (!s.w_ && !s.bad && gCramBase + t.size() == chr.size()) std::copy(t.begin(), t.end(), chr.begin() + gCramBase); }
     }
+    if (vsOn) { s.v(vsDipV); s.v(vsPpuT); s.v(vsSwap); s.v(vsSvc); s.v(vsCoinT); s.raw(vsNt, sizeof vsNt); }
     if (mapper == 186) { s.v(sb); s.raw(sbRamA, sizeof sbRamA); s.raw(sbNtExt, sizeof sbNtExt); s.v(sbOut); }
     if (animOn) { s.v(animTime); s.v(animPcmPos); s.v(nsfAcc); s.v(animLastLoop); s.v(animEnded); s.v(animMute); s.v(nsfHalt); s.v(nsfCalls); }
 }
@@ -325,6 +330,7 @@ bool loadState(const uint8_t* d, size_t n, std::string& err) {
     serialize(s);
     { int np = N.per, dr = D.rate; setRegionImpl(reg); N.per = np; D.rate = dr; }
     if (gm) gLine = gLineCalc();
+    if (vsOn) { if (!vsValidPpu(vsPpuT)) vsPpuT = vsPpuAuto; vsBuildPalette(); }
     if (mapper == 90) jyUpd(); if (mapper == 5) m5upd(); if (mapper == 63) m63map(m63l); if (mapper == 1) { m1ls = -1; }
     if (animOn) animBufIdx = -1;
     epUpd(); epAc = 0; epM = 0; epN = 0; eLast = 0; hit = -1; audioClear(); midiInit_();

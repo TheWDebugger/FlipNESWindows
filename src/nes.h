@@ -74,6 +74,23 @@ void cheatsApply(const std::vector<Cheat>& list);
 
 // ---- FDS ------------------------------------------------------------------------------------------
 void fdsSetBios(const uint8_t* d, size_t n, bool patchLook, std::string& info);
+// ---- Nintendo Vs. System (UniSystem) ----
+bool vsActive();                       // a Vs. ROM is loaded
+void vsNameHint(const std::string& fileName);   // call before loadRom: plain iNES files carry no PPU type, so the file name is used as a hint
+int vsPpuType();                       // NES 2.0 numbering: 0 = RP2C03/RC2C03, 2..5 = RP2C04-0001..0004, 8..11 = RC2C05-01..04
+int vsDetectedPpuType();
+void vsSetPpuType(int type);           // -1 = back to the detected type
+const char* vsPpuName(int type);
+int vsDip();                           // DIP switches, bit 0 = switch 1
+void vsSetDip(int bits);
+bool vsSwapPads();                     // player 1 on $4017 (left stick) instead of $4016
+void vsSetSwapPads(bool on);
+bool vsSwapStartSelect();              // Start acts as the Vs. "1"/"2" buttons (they sit in the pad's Select position)
+void vsSetSwapStartSelect(bool on);
+void vsInsertCoin(int slot);           // 0 or 1
+void vsSetService(bool held);
+int vsHardware();                      // NES 2.0 Vs. hardware type (1..4 = protection chip that is not emulated)
+std::string vsInfo();                  // one-line description for the status bar
 bool fdsHasBios();
 int  fdsSideCount();
 std::string fdsSideName(int i);

@@ -5,6 +5,18 @@ namespace nes {
 static inline int inp() { if (tas && tas->on) return tas->cur; if (hooks.input) hooks.input(); return keys; }
 static inline int inp2() { if (tas && tas->on) { if (!tas->live2) return tas->cur2; if (hooks.input) hooks.input(); return tas->cur2 | keys2; } if (hooks.input) hooks.input(); return keys2; }
 
+// Vs. System ports: stick 1 on $4016 (or $4017 when swapped), coin / service / DIP bits share the same bytes (NESdev "Vs. System").
+static inline int vsPad(int v) { return vsSwapSS ? (v & ~12) | ((v & 4) << 1) | ((v & 8) >> 1) : v; }
+static inline int vsIn(int p) { return vsPad(((p == 0) != vsSwap) ? inp() : inp2()); }
+static int vsRd(int a) {
+    if (a == 0x4016) {
+        if (strobe) latch = vsIn(0); int b = latch & 1; if (!strobe) latch = latch >> 1 | 128;
+        return b | (vsSvc ? 4 : 0) | (vsDipV & 3) << 3 | (vsCoinT[0] > 0 ? 0x20 : 0) | (vsCoinT[1] > 0 ? 0x40 : 0);
+    }
+    if (strobe) latch2 = vsIn(1); int b = latch2 & 1; if (!strobe) latch2 = latch2 >> 1 | 128;
+    return b | (vsDipV & 0xfc);
+}
+
 static void bt(int r, int a) { atick(); tkd++; if (r && dmcReq) dmcDma(a); }
 static int rd(int a) { if (inS) bt(1, a); return ibus = rd1(a); }
 static void wr(int a, int d) { if (inS) bt(0, 0); ibus = d; wr1(a, d); }
@@ -59,6 +71,7 @@ static int rd0(int a) {
         return PRG(mapper == 4 ? mmcPrg(a) : mapper == 1 ? m1prg(a) : mapper == 2 ? (a < 0xC000 ? prgB * 16384 + (a & 0x3fff) : n - 16384 + (a & 0x3fff)) : (a & 0x7fff) % n);
     }
     if (a < 0x4000) return ppuR(a & 7);
+    if (a == 0x4016 && vsOn) return vsRd(a);
     if (a == 0x4016) { if (strobe) latch = inp(); int b = latch & 1; if (!strobe) latch = latch >> 1 | 128; return (bus & 0xe0) | b; }
     if (a == 0x4015) {
         int vv = (P[0].len > 0) | (P[1].len > 0) << 1 | (T.len > 0) << 2 | (N.len > 0) << 3 | (D.cl > 0) << 4 | ((x5 ? bus : ibus) & 32) | (fIrq ? 64 : 0) | (D.irq ? 128 : 0);
@@ -67,6 +80,7 @@ static int rd0(int a) {
     }
     if (mapper == 90 && a >= 0x5000 && a < 0x8000) { int r = jyLow(a); if (r >= 0) return r; }
     if (a >= 0x6000 && hasRam) return (size_t)(a - 0x6000) < sram.size() ? sram[a - 0x6000] : 0;
+    if (a == 0x4017 && vsOn) return vsRd(a);
     if (a == 0x4017) { if (strobe) latch2 = inp2(); int b = latch2 & 1; if (!strobe) latch2 = latch2 >> 1 | 128; return (bus & 0xe0) | b; }
     return bus;
 }
@@ -84,7 +98,7 @@ static void wr1(int a, int d) {
         }
         pset(bus, 255); if (!rm2) stall++;
     }
-    else if (a == 0x4016) { if (d & 1) { if (!strobe) tHi = cyc; strobe = 1; } else { if (strobe && (cyc - tHi > 1 || !(cyc & 1))) { latch = inp(); latch2 = inp2(); } strobe = 0; } if (epOn) epUni(d); }
+    else if (a == 0x4016) { if (d & 1) { if (!strobe) tHi = cyc; strobe = 1; } else { if (strobe && (cyc - tHi > 1 || !(cyc & 1))) { if (vsOn) { latch = vsIn(0); latch2 = vsIn(1); } else { latch = inp(); latch2 = inp2(); } } strobe = 0; } if (epOn) epUni(d); if (vsOn) vsW4016(d); }
     else if (a < 0x4018) apuW(a, d);
     else if (a >= 0x401c && a < 0x4020) { if (epMode != 2) { if (!epOn) { epSeen = 1; epUpd(); char b[80]; snprintf(b, sizeof b, "EPSM audio detected (write to $%X)", a); msg(b); } epPort(a & 3, d); } }
     else if (gm) gWr(a, d);

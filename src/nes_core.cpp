@@ -1,5 +1,6 @@
 // FlipNES native core. One translation unit: the parts share the original's global state.
 #define _USE_MATH_DEFINES
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include "core_gaudio.inl"
 #include "core_gmap2.inl"
 #include "core_gmap3.inl"
+#include "core_vs.inl"
 #include "core_studybox.inl"
 #include "nesanim.inl"
 #include "core_anim.inl"
