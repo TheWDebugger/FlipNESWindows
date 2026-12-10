@@ -31,11 +31,11 @@ enum {
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
     IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
-static const int SBVOLS[] = {25, 50, 75, 100}; static bool animPalApplied = false; static HMENU hAnimMenu = nullptr; static const int SPEEDS[] = {25, 50, 100, 200, 400, 800}; static const int VOLS[] = {0, 50, 100, 150, 200}; static const int LATS[] = {30, 50, 100, 160};
+static const int SBVOLS[] = {25, 50, 75, 100}; static bool animPalApplied = false; static HMENU hAnimMenu = nullptr, hVsMenu = nullptr; static const int SPEEDS[] = {25, 50, 100, 200, 400, 800}; static const int VOLS[] = {0, 50, 100, 150, 200}; static const int LATS[] = {30, 50, 100, 160};
 enum { TID_FDS = 1, TID_SAVE = 2 };
 
 // ---- state ------------------------------------------------------------------------------------------------------
@@ -69,6 +69,7 @@ static void liveInput() {
     static LARGE_INTEGER lastPoll; LARGE_INTEGER t; QueryPerformanceCounter(&t);
     if (rewinding || (lastPoll.QuadPart && (t.QuadPart - lastPoll.QuadPart) * 4000 < qpcFreq.QuadPart)) return;   // at most one real poll per 0.25 ms
     lastPoll = t; nes::keys = input::poll(0, liveKbOK); nes::keys2 = input::poll(1, liveKbOK);
+    if (nes::vsActive()) nes::vsSetService(liveKbOK && (GetAsyncKeyState('9') & 0x8000) != 0);   // Vs. System service button: hold 9
 }
 static void setPart(int i, const std::wstring& s) { if (hStatus) SendMessageW(hStatus, SB_SETTEXTW, i, (LPARAM)s.c_str()); }
 static void msgBox(const std::wstring& t, UINT icon = MB_ICONINFORMATION) { MessageBoxW(hMain, t.c_str(), L"FlipNES", MB_OK | icon); }
@@ -156,6 +157,7 @@ static void startAudio() { int lat = LATS[latSel]; if (!audio::start(48000, lat)
 // ---- loading games and movies -------------------------------------------------------------------------------------
 static bool loadMovieData(const std::wstring& path);
 static bool openGame(const std::wstring& path);
+static void loadVsSettings();
 static void applyAnimPalette() {     // the palette stored in a .nesanim (when enabled) replaces the selected one while the animation is shown
     uint32_t rgb[64];
     if (nes::animIsActive() && cfg.geti("anim_filepal", 1) && nes::animGetPalette(rgb)) { nes::setPaletteRGB(rgb); animPalApplied = true; nes::repaintFromIndices(); repaintNow(); }
@@ -191,11 +193,13 @@ static bool openGame(const std::wstring& path) {
     if (nes::isStudyBoxBios(d.data(), d.size())) { std::string info; nes::sbSetBios(d.data(), d.size(), info); cfg.sets("sb_bios", U8(path)); setStatus(W(info)); if (!pendingStudy.empty()) { std::wstring q = pendingStudy; pendingStudy.clear(); return openGame(q); } return true; }
     if (nes::isStudyBoxTape(d.data(), d.size()) && !nes::sbHasBios()) { pendingStudy = path; msgBox(L"This is a Fukutake Study Box tape. Choose File > Load Study Box BIOS first (a 256 KB StudyBox.bin); the tape starts as soon as the BIOS is loaded."); return false; }
     saveBattery(); std::string err; nes::setRegion(cfg.geti("region", 0)); nes::sbSetVolume(cfg.geti("sb_vol", 50) / 100.0); nes::animSetVolume(cfg.geti("anim_vol", 50) / 100.0);
+    nes::vsNameHint(U8(baseName(path, true)));
     if (!nes::loadRom(d.data(), d.size(), err)) { msgBox(W(err), nes::fdsHasBios() ? MB_ICONWARNING : MB_ICONINFORMATION); return false; }
     rewinder::clear(); romPath = path; loadBattery(); addRecent(path); tools::romChanged(); audio::clear(); renderFrame(); updateTitle(); InvalidateRect(hMain, nullptr, FALSE);
     applyAnimPalette();
     setStatus(L"Loaded " + baseName(path, true) + (nes::animIsActive() ? std::wstring(L" (NES animation).") : L" (mapper " + std::to_wstring(nes::mapper) + L").")); applyOptions();
     if (nes::animIsActive()) { auto st = nes::animStatus(); if (!st.warning.empty()) setStatus(W(st.warning)); }
+    if (nes::vsActive()) { loadVsSettings(); setStatus(L"Loaded " + baseName(path, true) + L". " + W(nes::vsInfo()) + L" Coins: 5 / 6, service: 9."); }
     return true;
 }
 static bool loadMovieData(const std::wstring& path) {
@@ -248,7 +252,7 @@ static void buildMenu() {
     HMENU e = sub(hMenu, L"&Emulation"); add(e, IDM_PAUSE, L"&Pause\tPause"); add(e, IDM_SOFT, L"&Reset (soft)\tCtrl+R"); add(e, IDM_HARD, L"&Power cycle (hard reset)\tCtrl+Shift+R"); sep(e);
     HMENU sp = sub(e, L"&Speed"); for (int i = 0; i < 6; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d%%", SPEEDS[i]); add(sp, IDM_SPEED + i, b); } AppendMenuW(sp, MF_STRING | MF_GRAYED, 0, L"(hold Tab for 4x)");
     HMENU rg = sub(e, L"Re&gion"); add(rg, IDM_REGION_NTSC, L"NTSC (60 Hz)"); add(rg, IDM_REGION_PAL, L"PAL (50 Hz)");
-    hFdsMenu = sub(e, L"&Disk system (FDS)"); hSbMenu = sub(e, L"&Study Box (tape)"); hAnimMenu = sub(e, L"&Animation (.nesanim)"); HMENU by = sub(e, L"&Bypass screen limits"); add(by, IDM_BY_SPR, L"No sprite limit (more than 8 per line)"); add(by, IDM_BY_L8, L"Show the left 8 pixels"); add(e, IDM_SWEEP, L"Pulse channel sweep unit"); add(e, IDM_BGPAUSE, L"Pause when the window is not active"); { HMENU rw = sub(e, L"Re&wind (hold R)"); for (int i = 0; i < 5; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d seconds of history", REWINDS[i]); add(rw, IDM_REWIND + i, i == 0 ? L"Off" : b); } }
+    hFdsMenu = sub(e, L"&Disk system (FDS)"); hSbMenu = sub(e, L"&Study Box (tape)"); hAnimMenu = sub(e, L"&Animation (.nesanim)"); hVsMenu = sub(e, L"&Vs. System"); HMENU by = sub(e, L"&Bypass screen limits"); add(by, IDM_BY_SPR, L"No sprite limit (more than 8 per line)"); add(by, IDM_BY_L8, L"Show the left 8 pixels"); add(e, IDM_SWEEP, L"Pulse channel sweep unit"); add(e, IDM_BGPAUSE, L"Pause when the window is not active"); { HMENU rw = sub(e, L"Re&wind (hold R)"); for (int i = 0; i < 5; i++) { wchar_t b[24]; _snwprintf(b, 24, L"%d seconds of history", REWINDS[i]); add(rw, IDM_REWIND + i, i == 0 ? L"Off" : b); } }
     HMENU v = sub(hMenu, L"&Video"); HMENU sc = sub(v, L"&Window size"); for (int i = 1; i <= SCALES; i++) { wchar_t b[16]; _snwprintf(b, 16, L"%dx", i); add(sc, IDM_SCALE + i, b); }
     add(v, IDM_FULLSCREEN, L"&Full screen\tF11"); add(v, IDM_INTSCALE, L"Integer scaling"); add(v, IDM_BILINEAR, L"Smooth scaling (bilinear)");
     HMENU as = sub(v, L"&Aspect ratio"); add(as, IDM_ASPECT + 0, L"Square pixels (1:1)"); add(as, IDM_ASPECT + 1, L"NTSC (8:7 pixels)"); add(as, IDM_ASPECT + 2, L"4:3"); HMENU ov = sub(v, L"&Overscan"); add(ov, IDM_OVERSCAN + 0, L"Shown (full 256x240)"); add(ov, IDM_OVERSCAN + 1, L"Hide top and bottom 8 px"); add(ov, IDM_OVERSCAN + 2, L"Hide all four sides 8 px");
@@ -272,6 +276,35 @@ static std::wstring slotLabel(int slot) {
     std::wstring base = L"Slot " + std::to_wstring(slot); if (!romActive()) return base; WIN32_FILE_ATTRIBUTE_DATA fa; if (!GetFileAttributesExW(statePath(slot).c_str(), GetFileExInfoStandard, &fa)) return base + L" - empty";
     FILETIME lf; SYSTEMTIME st; FileTimeToLocalFileTime(&fa.ftLastWriteTime, &lf); FileTimeToSystemTime(&lf, &st); wchar_t b[64]; _snwprintf(b, 64, L" - %04d-%02d-%02d %02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute); return base + b;
 }
+// ---- Vs. System ---------------------------------------------------------------------------------------------------
+static const int VS_PPU_MENU[10] = {-1, 0, 2, 3, 4, 5, 8, 9, 10, 11};
+static std::string vsKey(const char* k) { return std::string(k) + "_" + nes::romId; }
+static void saveVs() { if (!nes::vsActive()) return; cfg.set(vsKey("vs_dip"), nes::vsDip()); cfg.set(vsKey("vs_ppu"), nes::vsPpuType()); cfg.set(vsKey("vs_swap"), nes::vsSwapPads() ? 1 : 0); }
+static void loadVsSettings() {      // settings are remembered per game (DIP switches, PPU type, which stick player 1 uses)
+    if (!nes::vsActive()) return;
+    nes::vsSetSwapStartSelect(cfg.geti("vs_ss", 1) != 0);
+    int dip = cfg.geti(vsKey("vs_dip"), -1), ppu = cfg.geti(vsKey("vs_ppu"), -1), sw = cfg.geti(vsKey("vs_swap"), -1);
+    if (dip >= 0) nes::vsSetDip(dip); if (ppu >= 0) nes::vsSetPpuType(ppu); if (sw >= 0) nes::vsSetSwapPads(sw != 0);
+}
+static void updateVsMenu() {
+    while (GetMenuItemCount(hVsMenu) > 0) DeleteMenu(hVsMenu, 0, MF_BYPOSITION);
+    if (!nes::vsActive()) { AppendMenuW(hVsMenu, MF_STRING | MF_GRAYED, 0, L"(open a Vs. System game to use this menu)"); return; }
+    AppendMenuW(hVsMenu, MF_STRING, IDM_VSCOIN, L"Insert coin, slot 1\t5"); AppendMenuW(hVsMenu, MF_STRING, IDM_VSCOIN + 1, L"Insert coin, slot 2\t6");
+    AppendMenuW(hVsMenu, MF_STRING | MF_GRAYED, 0, L"Service button: hold 9"); AppendMenuW(hVsMenu, MF_SEPARATOR, 0, nullptr);
+    int dip = nes::vsDip();
+    for (int i = 0; i < 8; i++) { wchar_t t[48]; bool on = (dip >> i & 1) != 0; _snwprintf(t, 48, L"DIP switch %d: %ls", i + 1, on ? L"ON" : L"OFF"); AppendMenuW(hVsMenu, MF_STRING | (on ? MF_CHECKED : 0), IDM_VSDIP + i, t); }
+    AppendMenuW(hVsMenu, MF_SEPARATOR, 0, nullptr);
+    HMENU pm = CreatePopupMenu();
+    for (int k = 0; k < 10; k++) {
+        std::wstring t = k == 0 ? L"Detected type (" + W(nes::vsPpuName(nes::vsDetectedPpuType())) + L")" : W(nes::vsPpuName(VS_PPU_MENU[k]));
+        bool cur = k == 0 ? false : nes::vsPpuType() == VS_PPU_MENU[k];
+        AppendMenuW(pm, MF_STRING | (cur ? MF_CHECKED : 0), IDM_VSPPU + k, t.c_str());
+    }
+    AppendMenuW(hVsMenu, MF_POPUP, (UINT_PTR)pm, (L"Palette / PPU type: " + W(nes::vsPpuName(nes::vsPpuType()))).c_str());
+    AppendMenuW(hVsMenu, MF_STRING | (nes::vsSwapPads() ? MF_CHECKED : 0), IDM_VSPADS, L"Player 1 uses the left stick ($4017)");
+    AppendMenuW(hVsMenu, MF_STRING | (nes::vsSwapStartSelect() ? MF_CHECKED : 0), IDM_VSSS, L"Start works as the Vs. button \"1\" (Select position)");
+    if (nes::vsHardware() >= 1 && nes::vsHardware() <= 4) { AppendMenuW(hVsMenu, MF_SEPARATOR, 0, nullptr); AppendMenuW(hVsMenu, MF_STRING | MF_GRAYED, 0, L"This game's protection chip is not emulated"); }
+}
 static void updateMenus() {
     // recent games
     while (GetMenuItemCount(hRecentMenu) > 0) DeleteMenu(hRecentMenu, 0, MF_BYPOSITION);
@@ -286,6 +319,7 @@ static void updateMenus() {
     auto chk = [&](UINT id, bool on) { CheckMenuItem(hMenu, id, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED)); };
     chk(IDM_BY_SPR, cfg.geti("by_spr", 0)); chk(IDM_BY_L8, cfg.geti("by_l8", 0)); chk(IDM_SWEEP, cfg.geti("sweep", 1)); chk(IDM_BGPAUSE, cfg.geti("bg_pause", 1)); chk(IDM_OPPOSITES, input::allowOpposites); chk(IDM_INTSCALE, cfg.geti("int_scale", 0)); chk(IDM_BILINEAR, cfg.geti("bilinear", 0)); chk(IDM_SHOWFPS, fpsShow); chk(IDM_FDSPATCH, cfg.geti("fds_patch", 1)); chk(IDM_W2SBFLAC, cfg.geti("w2s_flac", 1)); chk(IDM_TPLEVEL, cfg.geti("tp_level", 1)); chk(IDM_TPEACH, cfg.geti("tp_each", 1)); chk(IDM_TPOWN, cfg.geti("tp_own", 0)); chk(IDM_GIF, gif.open); chk(IDM_FULLSCREEN, fullscreen);
     // FDS submenu is rebuilt each time
+    updateVsMenu();
     while (GetMenuItemCount(hFdsMenu) > 0) DeleteMenu(hFdsMenu, 0, MF_BYPOSITION);
     bool fds = nes::fdsIsActive(); AppendMenuW(hFdsMenu, MF_STRING | (fds ? 0 : MF_GRAYED), IDM_FDSEJECT, L"Eject disk"); AppendMenuW(hFdsMenu, MF_STRING | (fds ? 0 : MF_GRAYED), IDM_FDSFLIP, L"Switch to the next disk side\tCtrl+D");
     if (fds) for (int s = 0; s < nes::fdsSideCount(); s++) { std::wstring t = L"Insert: " + W(nes::fdsSideName(s)); AppendMenuW(hFdsMenu, MF_STRING | (nes::fdsInserted() && nes::fdsCurrentSide() == s ? MF_CHECKED : 0), IDM_FDSSIDE + s, t.c_str()); }
@@ -346,6 +380,11 @@ static void doCommand(int id) {
     if (id >= IDM_OVERSCAN && id < IDM_OVERSCAN + 3) { overscanSel = id - IDM_OVERSCAN; resizeToScale(scaleSel); repaintNow(); return; }
     if (id >= IDM_FILTER && id < IDM_FILTER + filterCount()) { filterIdx = id - IDM_FILTER; repaintNow(); return; }
     if (id >= IDM_PAL && id < IDM_PAL + (int)palIds.size()) { palId = palIds[id - IDM_PAL]; applyPalette(); return; }
+    if (id >= IDM_VSCOIN && id < IDM_VSCOIN + 2) { nes::vsInsertCoin(id - IDM_VSCOIN); return; }
+    if (id >= IDM_VSDIP && id < IDM_VSDIP + 8) { nes::vsSetDip(nes::vsDip() ^ (1 << (id - IDM_VSDIP))); saveVs(); return; }
+    if (id >= IDM_VSPPU && id < IDM_VSPPU + 10) { nes::vsSetPpuType(VS_PPU_MENU[id - IDM_VSPPU]); saveVs(); repaintNow(); return; }
+    if (id == IDM_VSPADS) { nes::vsSetSwapPads(!nes::vsSwapPads()); saveVs(); return; }
+    if (id == IDM_VSSS) { nes::vsSetSwapStartSelect(!nes::vsSwapStartSelect()); cfg.set("vs_ss", nes::vsSwapStartSelect() ? 1 : 0); return; }
     if (id >= IDM_SPEED && id < IDM_SPEED + 6) { speedSel = id - IDM_SPEED; cfg.set("speed", speedSel); return; }
     if (id >= IDM_VOL && id < IDM_VOL + 5) { volSel = id - IDM_VOL; audio::setVolume(VOLS[volSel] / 100.0); return; }
     if (id >= IDM_LAT && id < IDM_LAT + 4) { latSel = id - IDM_LAT; startAudio(); return; }
@@ -418,7 +457,7 @@ static void doCommand(int id) {
         case IDM_MOVIE_PLAY: if (pickFile(false, L"Movies (*.fm2;*.fm3;*.bk2;*.r08)\0*.fm2;*.fm3;*.bk2;*.r08\0All files\0*.*\0", L"fm2", p)) loadMovieData(p); break;
         case IDM_MOVIE_STOP: nes::movieStop(false); setStatus(L"Movie stopped. You have control."); break;
         case IDM_MOVIE_OFFSET: { double v = cfg.getd("tas_offset", -2.5); if (tools::promptNumber(hMain, L"Movie input offset", L"Frames (negative = input is applied earlier; fractions allowed):", v)) { cfg.setd("tas_offset", v); nes::tasOffset = v; } break; }
-        case IDM_KEYS: msgBox(L"Ctrl+O  open a game\nCtrl+R  reset    Ctrl+Shift+R  power cycle\nPause / Ctrl+P  pause\nF5 / F7  quick save / load (slot chosen in File > Select slot)\nTab (hold)  fast forward x4\nF11 / Alt+Enter  full screen (Esc leaves it)\nF12  screenshot    F9  record GIF\nCtrl+K  cheats    Ctrl+H  memory viewer    Ctrl+T  PPU viewer    Ctrl+E  tile editor\nCtrl+D  switch FDS disk side\nHold R  rewind (Emulation > Rewind sets the length)\n\nDefault pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start.\nDefault pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select.\nChange them in Input > Configure controllers.", MB_ICONINFORMATION); break;
+        case IDM_KEYS: msgBox(L"Ctrl+O  open a game\nCtrl+R  reset    Ctrl+Shift+R  power cycle\nPause / Ctrl+P  pause\nF5 / F7  quick save / load (slot chosen in File > Select slot)\nTab (hold)  fast forward x4\nF11 / Alt+Enter  full screen (Esc leaves it)\nF12  screenshot    F9  record GIF\nCtrl+K  cheats    Ctrl+H  memory viewer    Ctrl+T  PPU viewer    Ctrl+E  tile editor\nCtrl+D  switch FDS disk side\nHold R  rewind (Emulation > Rewind sets the length)\nVs. System games:  5 / 6  insert coin 1 / 2,  hold 9  service button (DIP switches: Options > Vs. System)\n\nDefault pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start.\nDefault pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select.\nChange them in Input > Configure controllers.", MB_ICONINFORMATION); break;
         case IDM_ABOUT: msgBox(std::wstring(L"FlipNES ") + APP_VERSION + L"\n\nA native Windows port of the FlipNES emulator: the cycle-level CPU, PPU and APU core, the mappers (0, 1, 2, 3, 4, 5, 63, 90 ported; about 157 more through the generic mapper engine, see the README), the Famicom Disk System and EPSM audio are translated from the original JavaScript and checked against it frame by frame.\n\nData folder: " + dataDir, MB_ICONINFORMATION); break;
     }
 }
@@ -438,7 +477,10 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_EXITMENULOOP: case WM_EXITSIZEMOVE: modalLoop = false; audio::setMuted(false); audio::clear(); return 0;
         case WM_SYSCOMMAND: if ((w & 0xFFF0) == SC_KEYMENU && l == 0) return 0; break;   // Alt alone must not freeze the game (it can be a controller button)
         case WM_COMMAND: if (!l || LOWORD(w) >= 100) doCommand(LOWORD(w)); return 0;
-        case WM_KEYDOWN: if (w == VK_ESCAPE && fullscreen) toggleFullscreen(); return 0;
+        case WM_KEYDOWN:
+            if (w == VK_ESCAPE && fullscreen) toggleFullscreen();
+            else if ((w == '5' || w == '6') && !(l & (1 << 30)) && nes::vsActive()) nes::vsInsertCoin(w == '6' ? 1 : 0);   // Vs. System coin slots 1 and 2
+            return 0;
         case WM_LBUTTONDBLCLK: toggleFullscreen(); return 0;
         case WM_SETCURSOR: if (fullscreen && LOWORD(l) == HTCLIENT) { SetCursor(nullptr); return TRUE; } break;
         case WM_DROPFILES: {
