@@ -107,6 +107,28 @@ int main() {
       check(nes::vsDip() == 0x5a && nes::vsPpuType() == 3 && nes::ppuRd(0x2123) == 0x77, "DIP, PPU type and nametable RAM restored");
       check(nes::vsPcol(0) == 0xff000000u, "palette rebuilt for the restored PPU type (2C04-0002 colour $00 is black)"); }
     for (int mp : {0, 1, 2, 4, 99}) { H h; h.mapper = mp; if (load(h)) { uint32_t g = 7; for (int f = 0; f < 20; f++) { g = g * 1664525u + 1013904223u; nes::keys = g >> 24; nes::vsSetService(g >> 20 & 1); nes::runFrame(); } } }
+
+    // ---- real-world dumps: mapper 99 without the Vs. flag, underscore file names, and both PPU register orders ----
+    auto loadCode = [&](const vector<uint8_t>& code, bool vsFlag) {
+        vector<uint8_t> r(16, 0); r[0] = 'N'; r[1] = 'E'; r[2] = 'S'; r[3] = 26; r[4] = 2; r[5] = 1; r[6] = (99 & 15) << 4; r[7] = (99 & 0xf0) | (vsFlag ? 1 : 0);
+        vector<uint8_t> prg(32768, 0xea); copy(code.begin(), code.end(), prg.begin()); prg[0x7ffc] = 0x00; prg[0x7ffd] = 0x80; prg[0x7ffa] = 0x00; prg[0x7ffb] = 0x80;
+        r.insert(r.end(), prg.begin(), prg.end()); r.insert(r.end(), 8192, 0); string err; return nes::loadRom(r.data(), r.size(), err);
+    };
+    // SEI; LDA #$10; STA <ctrl>; wait vblank twice; LDA #$1E; STA <mask>; JMP *   (ctrl/mask are $2000/$2001 in the normal order, swapped on an RC2C05 board)
+    auto prog = [&](int ctrl, int mask) { return vector<uint8_t>{0x78, 0xa9, 0x10, 0x8d, (uint8_t)ctrl, 0x20, 0xad, 0x02, 0x20, 0x10, 0xfb, 0xad, 0x02, 0x20, 0x10, 0xfb, 0xa9, 0x1e, 0x8d, (uint8_t)mask, 0x20, 0x4c, 0x15, 0x80}; };
+    nes::vsNameHint("VS_Super_Mario_Bros__VS___a1_.nes");
+    check(loadCode(prog(0x00, 0x01), false) && nes::vsActive(), "mapper 99 is a Vs. game even without the header flag");
+    check(nes::vsPpuType() == 5 && !nes::vsRegisterSwap(), "normal-order code on a guessed RC2C05 game -> patched dump: RP2C04-0004, no swap");
+    nes::runFrame(); nes::runFrame(); nes::runFrame(); check((nes::mask & 8) != 0, "normal-order dump boots and turns the background on");
+    check(nes::vsInfo().find("RP2C04-0004 palette") != string::npos, "status text explains the palette choice");
+    check(loadCode(prog(0x01, 0x00), true) && nes::vsActive(), "swapped-order code loads");
+    check(nes::vsPpuType() == 11 && nes::vsRegisterSwap(), "swapped-order code -> original dump: stays RC2C05-04 with the swap on");
+    nes::runFrame(); nes::runFrame(); nes::runFrame(); check((nes::mask & 8) != 0, "swapped-order dump boots and turns the background on");
+    { H h; h.nes2 = true; h.ppu = 11; nes::vsNameHint(""); load(h); check(nes::vsRegisterSwap() && nes::vsPpuType() == 11, "a NES 2.0 RC2C05 header is trusted: swap on, no probing"); }
+    { nes::vsNameHint("VS_Super_Mario_Bros__VS___a1_.nes"); H h; load(h); check(nes::vsPpuType() == 5 || nes::vsPpuType() == 11, "underscore file names are understood"); }
+    { nes::vsNameHint("Vs. Excitebike.nes"); H h; load(h); check(nes::vsPpuType() == 4, "Excitebike (US) -> RP2C04-0003 (no RC2C05, so no probe)"); }
+    nes::vsSetRegisterSwap(true); check(nes::vsRegisterSwap(), "register order can be set by hand"); nes::vsSetRegisterSwap(false);
+    nes::vsNameHint("");
     printf("%d checks, %d failures\n", total, fails);
     return fails != 0;
 }
