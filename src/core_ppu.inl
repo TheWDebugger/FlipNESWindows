@@ -75,7 +75,7 @@ static int ppuR(int r) {
     return pb;
 }
 static void ppuW(int r, int d) {
-    if (vsOn && vsPpuT >= 8 && r < 2) r ^= 1;      // the RC2C05 swaps PPUCTRL and PPUMASK
+    if (vsOn && vsRegSwap && r < 2) r ^= 1;        // the RC2C05 swaps PPUCTRL and PPUMASK (when the game code was written for that)
     ppuSync(); pset(d, 255);
     if ((r < 2 || r == 5 || r == 6) && cyc < pRstUntil) return;
     switch (r) {

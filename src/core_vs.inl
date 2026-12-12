@@ -58,7 +58,8 @@ static std::string vsHintName;
 static bool vsHas(const std::string& s, const char* k) { return s.find(k) != std::string::npos; }
 // returns the PPU type the game shipped with (-1 = no idea); hw receives the protection hardware type (0 = none)
 static int vsGuess(std::string s, int& hw) {
-    for (char& c : s) c = (char)tolower((unsigned char)c);
+    for (char& c : s) { c = (char)tolower((unsigned char)c); if (c == '_' || c == '-') c = ' '; }
+    { std::string t; for (char c : s) if (!(c == ' ' && !t.empty() && t.back() == ' ')) t += c; s = t; }
     hw = 0; bool jp = vsHas(s, "japan") || vsHas(s, "(j") || vsHas(s, "(jp");
     if (vsHas(s, "jajamaru") || vsHas(s, "ninja jaja")) return 8;
     if (vsHas(s, "bomb jack")) return 9;
@@ -82,8 +83,12 @@ static int vsGuess(std::string s, int& hw) {
     return -1;
 }
 
+static bool vsInfoHdr = false, vsInfoKnown = false;
+static std::string vsNote;
+static bool vsRegAuto = false;                          // plain iNES file on an RC2C05: the register order is probed after loading
 static std::string vsInfoText;
 static void vsMakeInfo(bool fromHeader, bool known) {
+    vsInfoHdr = fromHeader; vsInfoKnown = known;
     char b[320];
     snprintf(b, sizeof b, "Vs. System: PPU %s (%s), player 1 on %s, DIP %02X.", vsPpuNameOf(vsPpuT), fromHeader ? "from the header" : known ? "guessed from the file name" : "default; choose it in the Vs. System menu",
              vsSwap ? "$4017" : "$4016", vsDipV & 255);
@@ -93,9 +98,10 @@ static void vsMakeInfo(bool fromHeader, bool known) {
 // d = iNES header. Returns false (with err) for DualSystem games. Called by the loader once the ROM is accepted.
 static bool vsSetup(const u8* d, bool n2, std::string& err) {
     vsOn = false;
-    if ((d[7] & 3) != 1) return true;                    // iNES: bit 0 = Vs. System; NES 2.0: console type 1
+    bool flag = (d[7] & 3) == 1;                         // iNES: bit 0 = Vs. System; NES 2.0: console type 1
+    if (!flag && gOrig != 99 && gOrig != 151) return true;   // mapper 99 (and 151, the Vs. VRC1) only exist on Vs. boards; many dumps leave the flag clear
     int t = -1, hw = 0; bool hdr = false, known = false; vsSwap = false;
-    if (n2) {
+    if (n2 && flag) {
         t = d[13] & 15; hw = d[13] >> 4; hdr = true;
         int dev = d[15] & 0x3f; if (dev == 5) vsSwap = true;       // default expansion device: Vs. controllers, player 1 on $4017
         if (hw == 5 || hw == 6) { err = "This is a Vs. DualSystem game (it needs two consoles and two screens), which is not supported."; return false; }
@@ -103,9 +109,26 @@ static bool vsSetup(const u8* d, bool n2, std::string& err) {
     if (!vsValidPpu(t)) { hdr = false; t = -1; }
     if (t < 0) { int h2 = 0; t = vsGuess(vsHintName, h2); if (t >= 0) { known = true; hw = h2; } }
     if (t < 0) t = 0;
-    vsOn = true; vsPpuAuto = vsPpuT = t; vsHw = hw; vsDipV = 0; vsCoinT[0] = vsCoinT[1] = 0; vsSvc = false;
+    vsNote.clear(); vsOn = true; vsPpuAuto = vsPpuT = t; vsHw = hw; vsDipV = 0; vsRegSwap = t >= 8; vsRegAuto = !hdr && t >= 8; vsCoinT[0] = vsCoinT[1] = 0; vsSvc = false;
     memset(vsNt, 0, sizeof vsNt); vsBuildPalette(); vsMakeInfo(hdr, known);
     return true;
+}
+static void reset_(bool clearSram);
+// Plain iNES dumps of RC2C05 games come in two flavours: the original code (PPUCTRL written to $2001) and dumps patched for a normal PPU. There is no way to tell
+// from the header, so the game is booted with each register order in turn and the first one that gets the background switched on within 50 frames wins.
+static void vsProbe() {
+    if (!vsOn || !vsRegAuto) return;
+    bool first = vsRegSwap; int ok = -1;
+    for (int a = 0; a < 2 && ok < 0; a++) {
+        vsRegSwap = a == 0 ? first : !first; reset_(true);
+        for (int f = 0; f < 50 && ok < 0; f++) { runFrame(); if (mask & 8) ok = a; }
+    }
+    vsRegSwap = (ok == 1) ? !first : first; vsRegAuto = false;
+    // Original code (swapped registers) belongs to the RC2C05 palette. A dump that works with the normal order was patched for the older belief that these games ran on
+    // an RP2C04-0004, and its colour data only looks right with that palette (checked with a Vs. Super Mario Bros. dump).
+    vsNote.clear();
+    if (ok >= 0 && !vsRegSwap && vsPpuT >= 8) { vsPpuAuto = vsPpuT = 5; vsBuildPalette(); vsNote = " Normal register order, so this dump uses the RP2C04-0004 palette."; }
+    vsMakeInfo(vsInfoHdr, vsInfoKnown); reset_(true);
 }
 static void vsReset() { vsCoinT[0] = vsCoinT[1] = 0; memset(vsNt, 0, sizeof vsNt); if (vsOn && mapper == 99) { gs.r[0] = 0; gUpd(); } }
 static void vsTick() { for (int i = 0; i < 2; i++) if (vsCoinT[i] > 0) vsCoinT[i]--; }
@@ -120,6 +143,8 @@ void vsSetPpuType(int t) { if (!vsOn) return; if (t < 0) t = vsPpuAuto; if (!vsV
 const char* vsPpuName(int t) { return vsPpuNameOf(t); }
 int vsDip() { return vsDipV & 255; }
 void vsSetDip(int v) { vsDipV = v & 255; }
+bool vsRegisterSwap() { return vsRegSwap; }
+void vsSetRegisterSwap(bool b) { vsRegSwap = b; }
 bool vsSwapPads() { return vsSwap; }
 void vsSetSwapPads(bool b) { vsSwap = b; }
 bool vsSwapStartSelect() { return vsSwapSS; }
@@ -127,6 +152,6 @@ void vsSetSwapStartSelect(bool b) { vsSwapSS = b; }
 void vsInsertCoin(int slot) { if (vsOn && slot >= 0 && slot < 2) vsCoinT[slot] = 3; }       // ~50 ms: games want the line high for at least two frames
 void vsSetService(bool on) { vsSvc = on; }
 int vsHardware() { return vsOn ? vsHw : 0; }
-std::string vsInfo() { return vsOn ? vsInfoText : std::string(); }
+std::string vsInfo() { if (!vsOn) return std::string(); return vsInfoText + (vsRegSwap ? " $2000/$2001 swapped." : "") + vsNote; }
 
 } // namespace nes

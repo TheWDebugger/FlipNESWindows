@@ -29,6 +29,7 @@ static u32 emph(u32 c, int e) {
 // ---- Vs. System state (logic in core_vs.inl) ----
 static bool vsOn = false;                         // a Vs. UniSystem ROM is loaded
 static int vsPpuT = 0, vsPpuAuto = 0, vsHw = 0;   // current / detected PPU type (NES 2.0 numbering), hardware type
+static bool vsRegSwap = false;                    // $2000/$2001 swapped (RC2C05 board wiring); separate from the palette because some dumps were patched back to the normal order
 static bool vsSwap = false;                       // player 1 plays on $4017 (left stick) instead of $4016
 static bool vsSwapSS = true;                      // the Vs. sticks read button "1"/"2" where a NES pad has Select, so Start and Select trade places
 static int vsDipV = 0, vsCoinT[2] = {0, 0};       // DIP switches (bit 0 = switch 1), frames left on each "coin inserted" line

@@ -83,6 +83,8 @@ void vsSetPpuType(int type);           // -1 = back to the detected type
 const char* vsPpuName(int type);
 int vsDip();                           // DIP switches, bit 0 = switch 1
 void vsSetDip(int bits);
+bool vsRegisterSwap();                 // $2000/$2001 swapped like on an RC2C05 board
+void vsSetRegisterSwap(bool on);
 bool vsSwapPads();                     // player 1 on $4017 (left stick) instead of $4016
 void vsSetSwapPads(bool on);
 bool vsSwapStartSelect();              // Start acts as the Vs. "1"/"2" buttons (they sit in the pad's Select position)

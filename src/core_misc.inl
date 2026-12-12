@@ -132,6 +132,7 @@ static bool loadRomImpl(const uint8_t* d, size_t n, std::string& err) {
     if (vsOn && !gm) { hasRam = 1; if (sram.size() < 8192) sram.assign(8192, 0); }
     romId = hex32(fnv32(prg.data(), prg.size())) + (chrRam ? std::string("r") : hex32(fnv32(chr.data(), chr.size())));
     movieStop(true); reset_(true); running = true; paused = false;
+    vsProbe();
     return true;
 }
 std::vector<uint8_t> romFileBytes() { return romBytes; }
