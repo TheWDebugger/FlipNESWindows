@@ -25,6 +25,7 @@ Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open
 | CPU (all official + unofficial opcodes, bus-cycle accurate, interrupt polling, DMA/DMC conflicts), PPU (dot-accurate, sprite evaluation quirks, open bus), APU (all channels, DMC, frame counter) | ported 1:1 |
 | Mappers 0, 1 (MMC1), 2, 3, 4 (MMC3), 5 (MMC5 with ExRAM/split/PCM/pulses), 63, 90 (J.Y. Company) | ported |
 | **More mappers** (generic engine, `src/core_gmap*.inl`, `src/core_gaudio.inl`): see "Supported mappers" below | new, tested with synthetic ROMs only |
+| **Nintendo Vs. System** (UniSystem arcade games): see "Vs. System" below | new, tested with synthetic ROMs only |
 | Famicom Disk System: drive model, disk audio, side swapping, FlipNES boot logo patch, save disk image | ported (needs your own `disksys.rom`) |
 | EPSM (YMF288: FM, SSG, rhythm) expansion audio, auto-detect | ported |
 | NTSC/PAL, bitcrush, MIDI view of the APU (to a Windows MIDI device), pulse sweep toggle | ported |
@@ -44,7 +45,7 @@ XInput gamepads (first = player 1, second = player 2) with a rebinding window, f
 
 ## Supported mappers
 
-Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (35/209/211 run on the 90 code, 155 on the MMC1 code, 213 on the 58 code, 151 on the VRC1 code).
+Hand-ported from the JavaScript original (checked frame by frame against it): 0, 1, 2, 3, 4, 5, 63, 90 (35/209/211 run on the 90 code, 155 on the MMC1 code, 213 on the 58 code, 151 on the VRC1 code, 27/183/252/253 on the VRC2/4 code).
 `.fds` disks (mapper 20) and the Study Box (186) have their own sections.
 
 Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from each mapper's registers):
@@ -63,15 +64,18 @@ Added by the generic mapper engine (PRG/CHR/nametable slot tables rebuilt from e
 | Other | 40, 42, 50 (SMB2j pirate conversions, with their IRQs), 112 (Asder) |
 | MMC3 look-alikes (share the MMC3 core) | 12, 44, 45, 47, 49, 52, 74, 115, 118 (TxSROM), 119 (TQROM), 189, 191, 192, 194, 195, 205, 245, 250 |
 | Second and third batch (`src/core_gmap3.inl`) | 28 (Action 53), 29, 39, 41, 59, 81, 91, 117, 143, 149, 156, 171, 193, 216, 227, 228, 231, 246; 6, 8, 17 (Front Fareast Magic Card, with IRQ), 15, 60, 108, 111 (GTROM), 125, 179, 188, 214, 230, 233, 234, 244; reset-button multicarts 60, 230, 233, 234 react to `softReset()`; 151 runs as VRC1 and 213 as 58 |
+| Fourth batch, written from the NESdev wiki pages | 36 (TXC 01-22000-400), 37 (SMB + Duck Hunt + World Class Track Meet), 43, 57, 62, 142 (KS202), 190; 27 (VRC4f wiring), 183 (VRC4e plus a `$6000` bank), 252 and 253 (VRC4e with CHR-RAM pages) run on the VRC2/4 code |
 
-**Not supported** (loading shows "Mapper N is not supported"): 14, 27, 36-37, 43, 51, 53-57, 62, 83-84, 98-106, 109-110, 114, 116, 120-124, 126-132, 134-139, 141-142, 147, 150, 157, 160-170, 172-176, 178, 181-183, 187, 190, 196-199, 204, 208, 215, 217-224, 235-239, 243, 247-249, 251-254. NES 2.0 mappers above 255 are not supported either.
-These are mostly obscure unlicensed boards, multicart ASICs with protection chips, and boards whose registers I could not reconstruct with any confidence
-(for example 14, 36, 37, 43, 51, 57, 83, 105, 116, 136-139, 141, 147, 150, 157, 163-165, 187, 208, 235-239, 243, 252-254). Several numbers in the list
-are also unassigned or only exist for non-NES hardware (Vs. System 99, etc.).
+**Not supported** (loading shows "Mapper N is not supported"): 14, 51, 53-56, 83-84, 98-106, 109-110, 114, 116, 120-124, 126-132, 134-139, 141, 147, 150, 157, 160-170, 172-176, 178, 181-182, 187, 196-199, 204, 208, 215, 217-224, 235-239, 243, 247-249, 251, 254. NES 2.0 mappers above 255 are not supported either.
+Most of these are obscure unlicensed boards or multicart ASICs with protection chips; some are unassigned or only exist for non-NES hardware (Vs. System 99, etc.).
+Specs exist on the NESdev wiki for many of them (for example 14, 83, 105, 116, 134, 136-141, 150, 157, 163-165, 187, 196, 198, 199, 208, 215, 235-237, 243, 254), they simply have not been implemented yet.
 
-**Best-effort mappers.** These were reconstructed from memory of the NESdev wiki / other emulators without a second source and are the most likely to be
-wrong in some detail: 6, 8, 15, 17, 41, 49, 60, 91, 108, 111, 117, 125, 179, 188, 214, 227, 228, 230, 233, 234, 244 (and the aliases 151 = VRC1, 213 = 58). If a game on one
-of these misbehaves, suspect the mapper first.
+**Checked against the NESdev wiki pages** (the implementation was written or corrected from the page, not from memory): 15, 27, 36, 37, 41, 43, 49, 57, 62, 91, 111, 117, 142, 183, 190, 227, 228, 230, 233, 234, 252, 253.
+Mapper 230 power-up mode (Contra versus the 22-in-1 menu) is not documented; the code assumes Contra first and the reset button toggles. Mapper 49 ignores the MMC3 `$A001` write-protect gating of its `$6000` register.
+
+**Best-effort mappers.** These were reconstructed from memory without a second source and are the most likely to be wrong in some detail:
+6, 8, 17 (Front Fareast copier boards; the wiki page defers to a separate Super Magic Card article and trainer handling is not implemented), 60, 108, 125, 179, 188, 214, 244
+(and the aliases 151 = VRC1, 213 = 58). If a game on one of these misbehaves, suspect the mapper first.
 
 How reliable is it? Banking, mirroring and IRQ behaviour of every mapper above is covered by `tests/mappers.cpp` (a synthetic ROM whose banks are numbered, driven
 by the register sequences from the NESdev wiki, plus a garbage-write smoke run of every mapper under AddressSanitizer / UBSan, a save-state round trip, and random 6502 code
@@ -80,6 +84,44 @@ no bus conflicts on discrete-logic boards; IRQ counters tick once per CPU cycle 
 the expansion-audio levels (VRC6, VRC7, N163, 5B) are approximations of the wiki mixing notes, and the VRC7 FM is a simplified floating-point OPLL (right instrument table
 and envelope shape, not bit exact); Datach (157) and the Famicom Jump-style barcode readers are absent; mapper 5-style PRG-RAM write protect is not modelled on the new boards.
 Run the tests with `g++ -std=c++17 -I src tests/mappers.cpp -o mappers && ./mappers`.
+
+## Vs. System (Nintendo Vs. UniSystem arcade games)
+
+Open a Vs. ROM like any other game. A file counts as a Vs. game when iNES header byte 7 bit 0 is set (NES 2.0: console type 1) or when its mapper is 99 or 151
+(those only exist on Vs. boards, and many dumps leave the flag clear); Vs. boards that are listed as mapper 0 run as mapper 99, and mappers 1, 2, 4, 67, 68, 75/151 and 206 work through the normal mapper code. Written from the NESdev wiki pages "Vs. System",
+"PPU palettes" and "NES 2.0" (`src/core_vs.inl`, hooks in the PPU and controller code, `tests/vs.cpp`).
+
+What is emulated:
+
+- **The RGB PPUs.** RP2C03/RC2C03 and RC2C05 share one palette; the four RP2C04-000x chips have their own scrambled palettes. Emphasis sets the chosen channel to full
+  brightness (it does not dim the others), the odd-frame dot skip is off, and the RC2C05 swaps `$2000`/`$2001` and returns its identification value in the low bits of `$2002`.
+  The Palette menu is ignored while a Vs. game is loaded.
+- **Register order.** On a real RC2C05 board `$2000` and `$2001` are swapped, so original dumps of those games write PPUCTRL to `$2001`. Some dumps were patched for a normal PPU instead
+  (the Vs. Super Mario Bros. `[a1]` dump tested here is one: it writes `$10` / `$90` to `$2000` and only looks right with the RP2C04-0004 palette). Plain iNES files cannot say which kind they
+  are, so after loading a game that is guessed to be on an RC2C05, the emulator boots it with each register order in turn (at most 100 frames, instantly) and keeps the one that gets the
+  background switched on; a game that works in the normal order is treated as a patched dump and uses the RP2C04-0004 palette. NES 2.0 headers are trusted as they are. The result is
+  shown in the status bar and can be overridden in **Options > Vs. System** ("PPU registers swapped", "Palette / PPU type").
+- **PPU type.** Taken from the NES 2.0 header when there is one. Plain iNES files have no PPU type, so it is guessed from the file name (the table covers the arcade
+  titles listed in MAME's driver, for example "Vs. Excitebike (Japan)" or "Vs. Dr. Mario"); if the guess is wrong, or the name is unknown, pick the right chip in
+  **Options > Vs. System > Palette / PPU type** (wrong chip = scrambled colours). The choice is remembered per game.
+- **Controls.** `5` / `6` insert a coin in slot 1 / 2 (the coin line stays high for 3 frames), hold `9` for the service button. Menu: **Options > Vs. System**.
+  Player 1's pad is read on `$4016` (right stick) by default; NES 2.0 files that declare "player 1 on `$4017`" are honoured, and there is a menu switch for it.
+  The Vs. sticks have buttons "1" / "2" in the position where a NES pad has Select, so Start is read there (switchable, see below).
+- **DIP switches 1-8** as check items in the same menu (OFF = 0, ON = 1 on the bus), remembered per game. They all start OFF; the games' DIP tables are not built in,
+  so look up the settings you want (credits per coin, difficulty, ...) in the game's manual or MAME's DIP list.
+- **Memory.** Four-screen nametable RAM (4 KB) for every Vs. board, 8 KB work RAM at `$6000`, `$4016` bit 2 as the CHR bank switch (mapper 99).
+
+Not supported: **DualSystem** games (two consoles / two screens, NES 2.0 hardware types 5 and 6; these are refused with a message); the **protection chips** of
+RBI Baseball, TKO Boxing, Super Xevious and Ice Climber (Japan) (hardware types 1-4; they load, the menu says the chip is missing, and they will most likely not work,
+because the chips' behaviour could not be found in any documentation available while writing this); the 40 KB Vs. Gumshoe image (the loader only reads PRG sizes in
+16 KB units, although mapper 99 has the banking for it).
+
+Assumptions that could not be checked without hardware or more ROMs: DIP switches read as 1 when ON; the file-name table, including the PPU types it assigns to Mighty Bomb Jack
+(RC2C05-02) and Gumshoe (RC2C05-03); and the coin pulse length. Besides the one real ROM described below, only synthetic ROMs have been run: `tests/vs.cpp` checks the register bits, palettes,
+the PPU variants, detection, coin / service / DIP behaviour, the nametable RAM, mapper 99, the register-order probe (with a small hand-assembled program for each order) and state saving.
+One real ROM has been run: a Vs. Super Mario Bros. dump (`VS Super Mario Bros. (VS) [a1]`, mapper 99, flag not set). It is detected, boots, shows the correct colours with the
+RP2C04-0004 palette, takes a coin (`CREDIT 01`), starts a 1-player game with Start (so reading Start as the Vs. button "1" is confirmed for this game; the menu item "Start works as the Vs. button 1" turns it
+off), and plays (running, jumping, scrolling). Everything else about the other games is untested.
 
 ## Study Box (Fukutake cassette learning system)
 
@@ -194,3 +236,4 @@ build workflow is provided (the .wav converter and prepare dialogs, `src/win/wav
 Pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start. Pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select. Hold R to rewind.
 Ctrl+O open, Ctrl+R reset, Ctrl+Shift+R power cycle, Pause pause, F5/F7 quick save/load, Tab fast-forward, F11 full screen, F12 screenshot, F9 GIF,
 Ctrl+K cheats, Ctrl+H memory viewer, Ctrl+T PPU viewer, Ctrl+E tile editor (copy/paste tiles with Ctrl+C / Ctrl+V), Ctrl+D switch FDS disk side. Study Box: File > Load Study Box BIOS, then open a .studybox tape.
+Vs. System games: 5 / 6 insert a coin, hold 9 for the service button, DIP switches and PPU type under Options > Vs. System.
