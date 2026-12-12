@@ -31,7 +31,7 @@ enum {
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
     IDM_CHEATS, IDM_HEX, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -279,12 +279,14 @@ static std::wstring slotLabel(int slot) {
 // ---- Vs. System ---------------------------------------------------------------------------------------------------
 static const int VS_PPU_MENU[10] = {-1, 0, 2, 3, 4, 5, 8, 9, 10, 11};
 static std::string vsKey(const char* k) { return std::string(k) + "_" + nes::romId; }
-static void saveVs() { if (!nes::vsActive()) return; cfg.set(vsKey("vs_dip"), nes::vsDip()); cfg.set(vsKey("vs_ppu"), nes::vsPpuType()); cfg.set(vsKey("vs_swap"), nes::vsSwapPads() ? 1 : 0); }
+static void saveVs() { if (!nes::vsActive()) return; cfg.set(vsKey("vs_dip"), nes::vsDip()); cfg.set(vsKey("vs_ppu"), nes::vsPpuType()); cfg.set(vsKey("vs_swap"), nes::vsSwapPads() ? 1 : 0); cfg.set(vsKey("vs_reg"), nes::vsRegisterSwap() ? 1 : 0); }
 static void loadVsSettings() {      // settings are remembered per game (DIP switches, PPU type, which stick player 1 uses)
     if (!nes::vsActive()) return;
     nes::vsSetSwapStartSelect(cfg.geti("vs_ss", 1) != 0);
     int dip = cfg.geti(vsKey("vs_dip"), -1), ppu = cfg.geti(vsKey("vs_ppu"), -1), sw = cfg.geti(vsKey("vs_swap"), -1);
+    int reg = cfg.geti(vsKey("vs_reg"), -1);
     if (dip >= 0) nes::vsSetDip(dip); if (ppu >= 0) nes::vsSetPpuType(ppu); if (sw >= 0) nes::vsSetSwapPads(sw != 0);
+    if (reg >= 0 && (reg != 0) != nes::vsRegisterSwap()) { nes::vsSetRegisterSwap(reg != 0); nes::hardReset(); }   // the automatic choice was overridden earlier
 }
 static void updateVsMenu() {
     while (GetMenuItemCount(hVsMenu) > 0) DeleteMenu(hVsMenu, 0, MF_BYPOSITION);
@@ -302,6 +304,7 @@ static void updateVsMenu() {
     }
     AppendMenuW(hVsMenu, MF_POPUP, (UINT_PTR)pm, (L"Palette / PPU type: " + W(nes::vsPpuName(nes::vsPpuType()))).c_str());
     AppendMenuW(hVsMenu, MF_STRING | (nes::vsSwapPads() ? MF_CHECKED : 0), IDM_VSPADS, L"Player 1 uses the left stick ($4017)");
+    AppendMenuW(hVsMenu, MF_STRING | (nes::vsRegisterSwap() ? MF_CHECKED : 0), IDM_VSREG, L"PPU registers swapped ($2000 / $2001, RC2C05 board); restarts the game");
     AppendMenuW(hVsMenu, MF_STRING | (nes::vsSwapStartSelect() ? MF_CHECKED : 0), IDM_VSSS, L"Start works as the Vs. button \"1\" (Select position)");
     if (nes::vsHardware() >= 1 && nes::vsHardware() <= 4) { AppendMenuW(hVsMenu, MF_SEPARATOR, 0, nullptr); AppendMenuW(hVsMenu, MF_STRING | MF_GRAYED, 0, L"This game's protection chip is not emulated"); }
 }
@@ -383,6 +386,7 @@ static void doCommand(int id) {
     if (id >= IDM_VSCOIN && id < IDM_VSCOIN + 2) { nes::vsInsertCoin(id - IDM_VSCOIN); return; }
     if (id >= IDM_VSDIP && id < IDM_VSDIP + 8) { nes::vsSetDip(nes::vsDip() ^ (1 << (id - IDM_VSDIP))); saveVs(); return; }
     if (id >= IDM_VSPPU && id < IDM_VSPPU + 10) { nes::vsSetPpuType(VS_PPU_MENU[id - IDM_VSPPU]); saveVs(); repaintNow(); return; }
+    if (id == IDM_VSREG) { nes::vsSetRegisterSwap(!nes::vsRegisterSwap()); saveVs(); nes::hardReset(); return; }
     if (id == IDM_VSPADS) { nes::vsSetSwapPads(!nes::vsSwapPads()); saveVs(); return; }
     if (id == IDM_VSSS) { nes::vsSetSwapStartSelect(!nes::vsSwapStartSelect()); cfg.set("vs_ss", nes::vsSwapStartSelect() ? 1 : 0); return; }
     if (id >= IDM_SPEED && id < IDM_SPEED + 6) { speedSel = id - IDM_SPEED; cfg.set("speed", speedSel); return; }
