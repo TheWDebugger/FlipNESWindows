@@ -21,6 +21,8 @@ extern uint32_t fb[256 * 240];       // 0xAABBGGRR, one entry per pixel
 extern uint16_t pxi[256 * 240];      // NES palette index (+ emphasis bits 6-8), lets a palette change repaint a paused picture
 extern uint32_t PAL[64];             // active 64 colour palette, 0xFFBBGGRR
 void repaintFromIndices();           // refill fb from pxi after the palette changed
+uint32_t backdropColor();            // colour of the universal backdrop right now (0xFFBBGGRR), the border colour of a real NES picture
+int frameParity();                   // 0 / 1, flips every frame: the NTSC colour phase of line 0 alternates, which is what makes dot crawl move
 void setPaletteRGB(const uint32_t rgb[64]);   // 0x00RRGGBB entries
 
 // ---- machine state shared with front end ----------------------------------------------------------

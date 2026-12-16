@@ -63,6 +63,8 @@ void runFrame() {
     if (animOn) animPost();
     apuFrame(); aflush();
 }
+uint32_t backdropColor() { int i = pram[0] & 63; if (mask & 1) i &= 0x30; return pcol(i | (mask >> 5 & 7) << 6); }
+int frameParity() { return oddF ? 1 : 0; }
 void repaintFromIndices() { for (int i = 0; i < 61440; i++) fb[i] = pcol(pxi[i]); }
 
 // ---- palettes -------------------------------------------------------------------------------------------
