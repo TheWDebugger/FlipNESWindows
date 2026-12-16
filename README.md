@@ -1,4 +1,4 @@
-# FlipNESWindows
+# FlipNES for Windows
 
 A native Windows port of **FlipNES v1.95** (the single-file HTML/JavaScript NES emulator). It is not a wrapper around the web page: the
 emulation core was translated to C++17 and the front end is a plain Win32 application (menu bar, status bar, standard dialogs, tool
@@ -122,6 +122,27 @@ the PPU variants, detection, coin / service / DIP behaviour, the nametable RAM, 
 One real ROM has been run: a Vs. Super Mario Bros. dump (`VS Super Mario Bros. (VS) [a1]`, mapper 99, flag not set). It is detected, boots, shows the correct colours with the
 RP2C04-0004 palette, takes a coin (`CREDIT 01`), starts a 1-player game with Start (so reading Start as the Vs. button "1" is confirmed for this game; the menu item "Start works as the Vs. button 1" turns it
 off), and plays (running, jumping, scrolling). Everything else about the other games is untested.
+
+## Capture-card and NTSC composite filters (Filter menu)
+
+Two filters that imitate a real NES recorded through a capture card, measured from a recording of Super Mario Bros. (`NES_capture_card_test.mp4`, 852x480):
+
+- **Capture card (4:3 with side bars)**: the NES picture at 2.305 capture pixels per NES pixel (590 px wide), starting 31 px into a 640 px, 4:3 picture area that has 106 px of pure black on each side
+  (852x480 in all), with the border of that area filled with the backdrop colour. Every NES line becomes two rows (no scanline gaps), shifted up by 5 rows like the footage, black at the very bottom.
+  The softness is a fitted model of the footage: luma blurred by sigma 0.84 px horizontally and 0.55 px vertically, chroma 1.8 px / 1.3 px, a little sharpening. Colours are not touched: the capture in the video
+  matches the default `hw` palette (sky within 4 of it, brick within 8), so the filter just uses whichever palette is selected.
+- **Capture card + NES NTSC composite (RF look)**: the same, with a Blargg-style (`nes_ntsc`) NTSC composite stage in front. The PPU's raw palette indices are turned into the NES's 12-phase composite waveform, with a
+  colour phase that moves 1/3 of a cycle every line and flips with the frame, and decoded again by averaging over one colour cycle. That gives the usual artifact colours, colour fringing and moving dot crawl.
+  The hue, saturation and levels of the decode are calibrated so flat colours land on the `hw` palette (the selected palette is ignored here, as in Blargg's filter). On Vs. System games, whose RGB PPU has no
+  composite colours, the stage modulates the RGB picture instead, so the same look works there.
+
+These filters ignore the Overscan crop and Aspect settings (the picture, bars included, is the 852:480 frame; the window resizes to it), and screenshots and GIFs capture the filtered picture with its bars.
+Cost is about 6 ms (plain) and 9 ms (NTSC) per frame on one core.
+
+What was verified: against six frames of the footage the plain filter's error is 135 (mean squared, 0-255 scale; a model fitted frame by frame reaches about 130, and H.264 noise sets the floor), the bars are exactly 0,
+and the geometry was checked on castle levels where the ceiling spans the full NES width. What is a judgement call: the NTSC variant is not meant to reproduce the (artifact-free) footage, it is the Blargg-style
+look you asked to have combined with it, so it uses lighter capture-stage blur (sigma 0.5 / 0.9) because the composite stage already softens; and no RF recording was available, so there is no measured "RF" look beyond the composite
+decode. `tests/capture.cpp` (33 checks: geometry, bars, flat colours, artifacts, dot crawl, RGB path, speed) builds on Linux: `g++ -O2 -std=c++17 -I src/win tests/capture.cpp -o capture && ./capture`.
 
 ## Study Box (Fukutake cassette learning system)
 
