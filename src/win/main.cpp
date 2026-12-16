@@ -79,11 +79,17 @@ static void updateTitle() {
 static void cropValues(int& l, int& t, int& r, int& b) { l = t = r = b = 0; if (overscanSel >= 1) t = b = 8; if (overscanSel >= 2) l = r = 8; }
 
 // ---- video ---------------------------------------------------------------------------------------------------------
-static void renderFrame() { int l, t, r, b; cropValues(l, t, r, b); videoRender(nes::fb, filterIdx, l, t, r, b, vf); }
+static void renderFrame() {
+    int l, t, r, b; cropValues(l, t, r, b);
+    VideoExtra ex; ex.pxi = nes::vsActive() ? nullptr : nes::pxi;   /* Vs. System games run on an RGB PPU: their indices are not composite colours, so the NTSC stage then works from the RGB picture */ ex.backdropIdx = nes::pram[0] & 63; ex.backdrop = nes::backdropColor(); ex.parity = nes::frameParity();   // the capture-card filters work from the raw palette indices
+    videoRender(nes::fb, filterIdx, l, t, r, b, vf, &ex);
+}
 static RECT videoArea() { RECT rc; GetClientRect(hMain, &rc); if (!fullscreen) rc.bottom = std::max(0L, rc.bottom - statusH); return rc; }
 static double pixelAspect() { return aspectSel == 1 ? 8.0 / 7 : aspectSel == 2 ? (4.0 / 3) / (256.0 / 240) : 1.0; }
+// Size of the displayed picture in "pixel" units. The capture-card filters bake their own 4:3 picture and black side bars into an 852x480 frame, so they ignore the crop and aspect settings.
+static void dispSize(int cwPx, int chPx, double& w0, double& h0) { if (videoIsCapture(filterIdx)) { w0 = 240.0 * 852 / 480; h0 = 240; } else { w0 = cwPx * pixelAspect(); h0 = chPx; } }
 static RECT destRect(const RECT& va, int cwPx, int chPx) {
-    int vw = va.right - va.left, vh = va.bottom - va.top; double w0 = cwPx * pixelAspect(), h0 = chPx, s = std::min(vw / w0, vh / h0);
+    int vw = va.right - va.left, vh = va.bottom - va.top; double w0, h0; dispSize(cwPx, chPx, w0, h0); double s = std::min(vw / w0, vh / h0);
     if (cfg.geti("int_scale", 0) && s >= 1) s = std::floor(s);
     int dw = std::max(1, (int)std::lround(w0 * s)), dh = std::max(1, (int)std::lround(h0 * s)); RECT d; d.left = va.left + (vw - dw) / 2; d.top = va.top + (vh - dh) / 2; d.right = d.left + dw; d.bottom = d.top + dh; return d;
 }
@@ -110,7 +116,7 @@ std::string currentPaletteId() { return palId; }
 void applyPalette() { nes::palPresetApply(palId == "custom" ? "hw" : palId.c_str(), cfg.geti("pal_tint", 56), cfg.geti("pal_hue", 72)); nes::repaintFromIndices(); repaintNow(); }
 static void resizeToScale(int s) {
     if (fullscreen) return; if (IsZoomed(hMain)) ShowWindow(hMain, SW_RESTORE);
-    int l, t, r, b; cropValues(l, t, r, b); int vw = (int)std::lround((256 - l - r) * s * pixelAspect()), vh = (240 - t - b) * s;
+    int l, t, r, b; cropValues(l, t, r, b); double w0, h0; dispSize(256 - l - r, 240 - t - b, w0, h0); int vw = (int)std::lround(w0 * s), vh = (int)std::lround(h0 * s);
     RECT rc = {0, 0, vw, vh + statusH}; DWORD st = GetWindowLongW(hMain, GWL_STYLE), ex = GetWindowLongW(hMain, GWL_EXSTYLE); AdjustWindowRectEx(&rc, st, TRUE, ex);
     SetWindowPos(hMain, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -219,6 +225,11 @@ static bool loadMovieData(const std::wstring& path) {
 // ---- screenshots and GIF -----------------------------------------------------------------------------------------------
 static std::wstring stamp() { SYSTEMTIME s; GetLocalTime(&s); wchar_t b[64]; _snwprintf(b, 64, L"%04d%02d%02d-%02d%02d%02d", s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute, s.wSecond); return b; }
 static void croppedPicture(std::vector<uint32_t>& out, int& w, int& h) {
+    if (videoIsCapture(filterIdx)) {                                  // screenshots and GIFs show the capture-card picture, bars included
+        renderFrame(); w = vf.w; h = vf.h; out.resize(vf.bgra.size());
+        for (size_t i = 0; i < out.size(); i++) { uint32_t p = vf.bgra[i]; out[i] = (p & 0xFF00FF00u) | (p >> 16 & 255) | (p & 255) << 16; }
+        return;
+    }
     std::vector<uint32_t> s; videoStage1(nes::fb, filterIdx, s); int l, t, r, b; cropValues(l, t, r, b); w = 256 - l - r; h = 240 - t - b; out.resize((size_t)w * h);
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) out[(size_t)y * w + x] = s[(y + t) * 256 + x + l];
 }
@@ -226,12 +237,14 @@ static void screenshot() {
     if (!romActive()) return; std::vector<uint32_t> px; int w, h; croppedPicture(px, w, h); auto png = pngEncode(px.data(), w, h);
     std::wstring p = dataDir + L"\\screenshots\\" + safeName() + L"_" + stamp() + L".png"; setStatus(writeFile(p, png.data(), png.size()) ? L"Screenshot saved: " + p : L"Could not save the screenshot.");
 }
+static int gifW = 0, gifH = 0;
 static void gifToggle() {
-    if (!gif.open) { if (!romActive()) return; std::vector<uint32_t> px; int w, h; croppedPicture(px, w, h); gif.begin(w, h); gifCount = 0; gifName = dataDir + L"\\captures\\" + safeName() + L"_" + stamp() + L".gif"; setStatus(L"Recording GIF... press F9 again to stop."); }
+    if (!gif.open) { if (!romActive()) return; std::vector<uint32_t> px; int w, h; croppedPicture(px, w, h); gif.begin(w, h); gifW = w; gifH = h; gifCount = 0; gifName = dataDir + L"\\captures\\" + safeName() + L"_" + stamp() + L".gif"; setStatus(L"Recording GIF... press F9 again to stop."); }
     else { auto d = gif.finish(); bool ok = writeFile(gifName, d.data(), d.size()); setStatus(ok ? L"GIF saved: " + gifName + L" (" + std::to_wstring(gif.frames) + L" frames)" : L"Could not save the GIF."); }
 }
 static void gifTick() {
-    if (!gif.open) return; if (++gifCount % gifSkip) return; std::vector<uint32_t> px; int w, h; croppedPicture(px, w, h); gif.frame(px.data(), std::max(2, (int)std::lround(gifSkip * (nes::reg ? 2.0 : 1.6667))));
+    if (!gif.open) return; if (++gifCount % gifSkip) return; std::vector<uint32_t> px; int w, h; croppedPicture(px, w, h); if (w != gifW || h != gifH) { gifToggle(); return; }   // the picture size changed (another filter): stop and save
+    gif.frame(px.data(), std::max(2, (int)std::lround(gifSkip * (nes::reg ? 2.0 : 1.6667))));
     if (gif.out.size() > 64u << 20) gifToggle();
 }
 
