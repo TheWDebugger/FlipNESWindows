@@ -282,6 +282,28 @@ int cpuPeek(int a) {
     return 0;
 }
 void cpuPoke(int a, int vv) { a &= 0xffff; if (a < 0x2000) ram[a & 0x7ff] = (u8)vv; else if (mapper == 186 && a >= 0x4400 && a < 0x8000) sbWr(a, vv); else if (a >= 0x6000 && a < 0x8000 && (size_t)(a - 0x6000) < sram.size()) sram[a - 0x6000] = (u8)vv; }
+// Where does a CPU address read from right now? Runs cpuPeek() once and looks at which PRG byte it touched, so every mapper (including the
+// generic engine) is followed without a second copy of its banking logic. -1 = not PRG (RAM, registers, open bus, CHR, the Study Box).
+int cpuPrgOffset(int a) {
+    a &= 0xffff; if (a < 0x6000 || mapper == 186 || prg.empty()) return -1;
+    gPrgProbe = -1; int v = cpuPeek(a); int i = gPrgProbe; gPrgProbe = -1;
+    return i >= 0 && (size_t)i < prg.size() && prg[i] == v ? i : -1;
+}
+// Writes one byte of code or data for the assembler: RAM and work RAM are written like cpuPoke does, PRG ROM is patched in place (the same image the
+// memory viewer edits and "Save ROM" writes out). Returns 0 = that address cannot be written, 1 = RAM, 2 = PRG ROM.
+int cpuWriteCode(int a, int v) {
+    a &= 0xffff; v &= 255;
+    if (a < 0x2000) { ram[a & 0x7ff] = (u8)v; return 1; }
+    if (a < 0x6000 || mapper == 186) return 0;
+    if (mapper == 20) { if (a < 0xe000) { fdsRam[a - 0x6000] = (u8)v; return 1; } }      // FDS: the disk RAM at $6000-$DFFF (the BIOS above it is ROM)
+    int o = cpuPrgOffset(a); if (o >= 0) { prg[o] = (u8)v; return 2; }
+    if (a < 0x8000 && mapper != 5 && mapper != 20 && (size_t)(a - 0x6000) < sram.size()) {   // battery / work RAM; put back if the board maps it elsewhere
+        u8 old = sram[a - 0x6000]; sram[a - 0x6000] = (u8)v;
+        if (cpuPeek(a) == v) return 1;
+        sram[a - 0x6000] = old;
+    }
+    return 0;
+}
 CpuRegs cpuRegs() { return {A, X, Y, sp, pc, p, cyc, ctrl, mask, v, t}; }
 double rawPdot() { return pdot; }
 

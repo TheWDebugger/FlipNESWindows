@@ -160,6 +160,8 @@ int  ppuPeek(int addr);                                // PPU address space read
 void ppuPoke(int addr, int val);
 int  cpuPeek(int addr);                                // RAM, cartridge RAM and ROM windows only (no register side effects)
 void cpuPoke(int addr, int val);
+int  cpuPrgOffset(int addr);                           // PRG ROM offset that a CPU address ($6000-$FFFF) reads from right now, -1 if it is not PRG ROM
+int  cpuWriteCode(int addr, int val);                  // patch one byte for the assembler: 0 = not writable, 1 = RAM, 2 = PRG ROM (the image "Save ROM" writes out)
 struct CpuRegs { int A, X, Y, sp, pc, p; int64_t cyc; int ctrl, mask, v, t; };
 CpuRegs cpuRegs();
 

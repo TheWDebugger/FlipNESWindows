@@ -16,7 +16,8 @@ std::vector<u8> prg, chr, sram;
 int byL8 = 0, bySpr = 0;
 bool hasBattery = false;
 
-static inline int PRG(int i) { return (unsigned)i < prg.size() ? prg[i] : 0; }
+static int gPrgProbe = -1;                         // index of the last PRG read: lets cpuPrgOffset() ask any mapper where a CPU address comes from
+static inline int PRG(int i) { gPrgProbe = i; return (unsigned)i < prg.size() ? prg[i] : 0; }
 static inline int CHR(int i) { return (unsigned)i < chr.size() ? chr[i] : 0; }
 
 static u32 emph(u32 c, int e) {
