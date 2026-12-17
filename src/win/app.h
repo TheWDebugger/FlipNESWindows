@@ -23,6 +23,7 @@ bool convertAnimation(HWND owner, const AnimPrefill& pf, std::wstring& outPath);
 void showHex(HWND owner);
 void showPpu(HWND owner);
 void showTiles(HWND owner);
+void showAssembler(HWND owner);    // Tools > Assembler: 6502 assembler (Mesen syntax) that patches the running game
 void showCheats(HWND owner);
 void showVideoSettings(HWND owner);
 bool prepareWavFile(HWND owner, const std::wstring& wavPath, std::wstring& outPath);   // fix a recording / build a tape from a sound; true = convert the prepared .wav now

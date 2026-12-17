@@ -1,13 +1,16 @@
 // Tool windows: memory viewer, PPU viewer, cheat manager, video settings, number prompt.
 #include "app.h"
 #include "video.h"
+#include "../asm6502.h"
 #include <commctrl.h>
 #include <commdlg.h>
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <cwctype>
 #include <functional>
+#include <map>
 
 namespace tools {
 static HFONT guiFont() { static HFONT f = (HFONT)GetStockObject(DEFAULT_GUI_FONT); return f; }
@@ -483,7 +486,205 @@ void showCheats(HWND owner) {
     makeCtl(hCht, L"BUTTON", L"Remove selected", BS_PUSHBUTTON | WS_TABSTOP, 10, 294, 120, 26, 21); makeCtl(hCht, L"BUTTON", L"Remove all", BS_PUSHBUTTON | WS_TABSTOP, 138, 294, 90, 26, 22); makeCtl(hCht, L"BUTTON", L"Close", BS_PUSHBUTTON | WS_TABSTOP, 470, 294, 80, 26, 23);
     chtFill();
 }
-void romChanged() { chtLoad(); chtFill(); tileRomChanged(); }
+
+// ---- assembler ------------------------------------------------------------------------------------------------------------------
+// Tools > Assembler: type 6502 code (Mesen-style syntax, see src/asm6502.h), it is assembled as you type, and "Apply" patches the running game
+// (PRG ROM image, RAM). "Load code from game" fills the editor with the disassembly of what is there now, so a few instructions can be edited in place.
+namespace {
+HWND hAsm = nullptr, hAsmCode, hAsmList, hAsmAddr, hAsmCount, hAsmStatus, hAsmPad, hAsmCapSrc, hAsmCapList, hAsmBtnApply, hAsmBtnUndo, hAsmBtnSave, hAsmBtnClose, hAsmBtnLoad, hAsmBtnHelp, hAsmLblAddr, hAsmLblCount;
+HFONT asmFont = nullptr; WNDPROC asmEditOld = nullptr;
+enum { ID_ACODE = 10, ID_ALIST, ID_AADDR, ID_ACOUNT, ID_ALOAD, ID_AHELP, ID_APAD, ID_AAPPLY, ID_AUNDO, ID_ASAVE, ID_ACLOSE, ID_ASTATUS, ID_ATIMER = 2 };
+asm6502::Result asmRes; int asmStart = -1;                         // result of the last assembly, start address it used (-1 = the address box is not valid)
+int asmOrigAddr = -1, asmOrigLen = 0;                              // code that "Load code from game" put in the editor (for the size comparison and NOP padding)
+struct PatchByte { int addr, kind, off; uint8_t old; };           // kind 1 = RAM, 2 = PRG ROM (off = index into the PRG image)
+std::vector<std::vector<PatchByte>> asmUndo;
+
+std::wstring asmText(HWND h) { int n = GetWindowTextLengthW(h); std::vector<wchar_t> b((size_t)n + 2, 0); GetWindowTextW(h, b.data(), n + 1); return std::wstring(b.data()); }
+int asmParseAddr() {                                               // hex, optional $ or 0x; -1 if it is not a valid 16 bit address
+    std::wstring t = asmText(hAsmAddr); std::wstring d; for (wchar_t c : t) if (c != L' ' && c != L'\t') d += c;
+    if (!d.empty() && d[0] == L'$') d.erase(0, 1); else if (d.size() > 2 && d[0] == L'0' && (d[1] == L'x' || d[1] == L'X')) d.erase(0, 2);
+    if (d.empty() || d.size() > 4) return -1;
+    for (wchar_t c : d) { if (!iswxdigit(c)) return -1; }
+    return (int)wcstol(d.c_str(), nullptr, 16);
+}
+std::wstring asmTarget(int addr) {                                 // what the first byte of a block would be written to
+    if (addr < 0x2000) return L"RAM";
+    if (addr >= 0x6000) { int o = nes::cpuPrgOffset(addr); if (o >= 0) return fmt(L"PRG ROM offset $%X", o); if (addr < 0x8000 || nes::mapper == 20) return L"work RAM"; }
+    return L"not writable memory";
+}
+void asmReassemble() {
+    if (!hAsm) return;
+    asmStart = asmParseAddr();
+    if (asmStart < 0) { asmRes = asm6502::Result(); SetWindowTextW(hAsmList, L""); SetWindowTextW(hAsmStatus, L"Type the start address as 1-4 hex digits (for example 8000)."); EnableWindow(hAsmBtnApply, FALSE); return; }
+    asmRes = asm6502::assemble(U8(asmText(hAsmCode)), asmStart);
+    std::string out; std::map<int, std::string> errAt; for (auto& e : asmRes.errors) if (!errAt.count(e.line)) errAt[e.line] = e.text;
+    for (auto& it : asmRes.items) {
+        char b[64];
+        if (errAt.count(it.line)) out += "   ^ " + errAt[it.line];
+        else if (!it.bytes.empty()) {
+            snprintf(b, sizeof b, "%04X ", it.addr); out += b;
+            for (size_t i = 0; i < it.bytes.size() && i < 6; i++) { snprintf(b, sizeof b, " %02X", it.bytes[i]); out += b; }
+            if (it.bytes.size() > 6) out += " ...";
+        } else if (it.shown) { snprintf(b, sizeof b, "%04X", it.addr); out += b; }
+        out += "\r\n";
+    }
+    SetWindowTextW(hAsmList, W(out).c_str());
+    SendMessageW(hAsmList, EM_LINESCROLL, 0, (LPARAM)((int)SendMessageW(hAsmCode, EM_GETFIRSTVISIBLELINE, 0, 0) - (int)SendMessageW(hAsmList, EM_GETFIRSTVISIBLELINE, 0, 0)));
+
+    std::wstring st; bool ok = asmRes.ok();
+    if (!ok) {
+        const auto& e = asmRes.errors[0]; st = fmt(L"Line %d: %ls", e.line, W(e.text).c_str());
+        if (asmRes.errors.size() > 1) st += fmt(L"  (%d more error%ls)", (int)asmRes.errors.size() - 1, asmRes.errors.size() == 2 ? L"" : L"s");
+    } else if (asmRes.total == 0) st = L"Nothing to assemble yet.";
+    else {
+        const auto& g = asmRes.segments[0];
+        if (asmRes.segments.size() == 1) st = fmt(L"%d byte%ls at $%04X-$%04X (%ls).", asmRes.total, asmRes.total == 1 ? L"" : L"s", g.addr, g.addr + (int)g.bytes.size() - 1, asmTarget(g.addr).c_str());
+        else st = fmt(L"%d bytes in %d blocks, the first at $%04X (%ls).", asmRes.total, (int)asmRes.segments.size(), g.addr, asmTarget(g.addr).c_str());
+        if (asmOrigLen > 0 && asmRes.segments.size() == 1 && g.addr == asmOrigAddr) {
+            int d = asmRes.total - asmOrigLen;
+            if (d == 0) st += L" Same size as the original code.";
+            else if (d < 0) st += SendMessageW(hAsmPad, BM_GETCHECK, 0, 0) == BST_CHECKED ? fmt(L" %d byte%ls shorter than the original: padded with NOP.", -d, d == -1 ? L"" : L"s") : fmt(L" %d byte%ls shorter than the original.", -d, d == -1 ? L"" : L"s");
+            else st += fmt(L" WARNING: %d byte%ls longer than the original code, the following instructions get overwritten.", d, d == 1 ? L"" : L"s");
+        }
+    }
+    SetWindowTextW(hAsmStatus, st.c_str());
+    EnableWindow(hAsmBtnApply, ok && asmRes.total > 0);
+    EnableWindow(hAsmBtnUndo, !asmUndo.empty());
+}
+void asmLoad() {
+    int a = asmParseAddr(); if (a < 0) { MessageBoxW(hAsm, L"Type the start address as 1-4 hex digits first.", L"Assembler", MB_ICONINFORMATION); return; }
+    int n = _wtoi(asmText(hAsmCount).c_str()); if (n < 1) n = 1; if (n > 512) n = 512;
+    std::string t; int pc = a, total = 0;
+    for (int i = 0; i < n && total < 0x10000 - a; i++) { int sz = 1; t += "    " + asm6502::disassemble(pc, nes::cpuPeek, &sz) + "\r\n"; pc += sz; total += sz; if (pc > 0xffff) break; }
+    asmOrigAddr = a; asmOrigLen = total; SetWindowTextW(hAsmCode, W(t).c_str()); asmReassemble();
+}
+void asmRevert(std::vector<PatchByte>& g) {
+    for (size_t i = g.size(); i-- > 0;) { PatchByte& b = g[i]; if (b.kind == 2) { if (b.off >= 0 && (size_t)b.off < nes::prg.size()) nes::prg[b.off] = b.old; } else nes::cpuWriteCode(b.addr, b.old); }
+}
+void asmApply() {
+    asmReassemble();
+    if (!asmRes.ok()) { MessageBoxW(hAsm, L"Fix the errors first (they are listed next to each line).", L"Assembler", MB_ICONWARNING); return; }
+    if (asmRes.total == 0) return;
+    std::vector<asm6502::Segment> segs = asmRes.segments;
+    bool sameBlock = asmOrigLen > 0 && segs.size() == 1 && segs[0].addr == asmOrigAddr;
+    if (sameBlock && (int)segs[0].bytes.size() < asmOrigLen && SendMessageW(hAsmPad, BM_GETCHECK, 0, 0) == BST_CHECKED) segs[0].bytes.resize(asmOrigLen, 0xEA);   // NOP out what is left of the old code
+    if (sameBlock && (int)segs[0].bytes.size() > asmOrigLen) {
+        std::wstring m = fmt(L"The new code is %d byte(s) longer than the %d byte(s) it replaces, so the instructions after it will be overwritten. Apply anyway?", (int)segs[0].bytes.size() - asmOrigLen, asmOrigLen);
+        if (MessageBoxW(hAsm, m.c_str(), L"Assembler", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+    }
+    std::vector<PatchByte> done; int bad = -1;
+    for (auto& sg : segs) {
+        for (size_t i = 0; i < sg.bytes.size() && bad < 0; i++) {
+            int a = (sg.addr + (int)i) & 0xffff; PatchByte pb = {a, 0, -1, (uint8_t)nes::cpuPeek(a)};
+            if (a >= 0x6000) pb.off = nes::cpuPrgOffset(a);
+            pb.kind = nes::cpuWriteCode(a, sg.bytes[i]); if (pb.kind == 0) { bad = a; break; }
+            done.push_back(pb);
+        }
+        if (bad >= 0) break;
+    }
+    if (bad >= 0) { asmRevert(done); std::wstring m = fmt(L"Address $%04X is not RAM or PRG ROM that can be written here, so nothing was changed.", bad); MessageBoxW(hAsm, m.c_str(), L"Assembler", MB_ICONWARNING); return; }
+    int n = 0; for (auto& sg : segs) n += (int)sg.bytes.size();
+    asmUndo.push_back(done); if (asmUndo.size() > 50) asmUndo.erase(asmUndo.begin());
+    if (sameBlock) asmOrigLen = (int)segs[0].bytes.size();     // what is in the game now is the new original
+    std::wstring m = fmt(L"Wrote %d byte%ls at $%04X (%ls).", n, n == 1 ? L"" : L"s", segs[0].addr, asmTarget(segs[0].addr).c_str());
+    asmReassemble(); SetWindowTextW(hAsmStatus, (m + L"  \"Save ROM...\" keeps the change; \"Undo last apply\" takes it back.").c_str()); setStatus(m);
+}
+void asmUndoLast() {
+    if (asmUndo.empty()) return;
+    asmRevert(asmUndo.back()); asmUndo.pop_back(); asmReassemble(); SetWindowTextW(hAsmStatus, L"The last apply was undone.");
+}
+void asmHelp() {
+    MessageBoxW(hAsm,
+        L"One instruction per line, the syntax of the Mesen debugger's assembler:\n\n"
+        L"  LDA #$10   LDA #16   LDA #%00010000     immediate (hex / decimal / binary)\n"
+        L"  LDA $10   LDA $10,X   LDX $10,Y           zero page (1-2 hex digits)\n"
+        L"  LDA $1234   LDA $1234,X   LDA $1234,Y     absolute (3-4 hex digits)\n"
+        L"  LDA ($10,X)   LDA ($10),Y   JMP ($1234)   indirect\n"
+        L"  ASL A  (or just ASL)                              accumulator\n"
+        L"  BNE label   BNE $8010                           branches take an address and become relative\n"
+        L"  name:                                              label (alone on a line or before an instruction)\n"
+        L"  .byte $12,$34   .db 1,2,3                      raw bytes (also \"text\" and 'c')\n"
+        L"  ; comment\n\n"
+        L"Also supported: .word / .dw, .org $addr, label+1, #<label and #>label, and the unofficial opcodes (SLO, LAX, DCP, ...).\n\n"
+        L"Apply writes the bytes at the start address into the running game: PRG ROM is patched in the image that Save ROM writes out (the bank that is mapped right now), RAM is written directly. "
+        L"If the code was loaded with \"Load code from game\", a shorter result is padded with NOP and a longer one asks first.\n\nCtrl+Enter applies.",
+        L"Assembler syntax", MB_ICONINFORMATION);
+}
+void asmLayout(int W_, int H_) {
+    const int m = 10, top = 58, bottom = 84; int codeW = (W_ - 3 * m) * 58 / 100, listW = W_ - 3 * m - codeW, h = std::max(60, H_ - top - bottom);
+    MoveWindow(hAsmCode, m, top, codeW, h, TRUE); MoveWindow(hAsmList, 2 * m + codeW, top, listW, h, TRUE);
+    MoveWindow(hAsmCapSrc, m, top - 18, codeW, 16, TRUE); MoveWindow(hAsmCapList, 2 * m + codeW, top - 18, listW, 16, TRUE);
+    int y = top + h + 4; MoveWindow(hAsmStatus, m, y, W_ - 2 * m, 34, TRUE); y += 40;
+    MoveWindow(hAsmPad, m, y + 3, 300, 22, TRUE);
+    int x = W_ - m; auto place = [&](HWND b, int w) { x -= w; MoveWindow(b, x, y, w, 26, TRUE); x -= 6; };
+    place(hAsmBtnClose, 70); place(hAsmBtnSave, 92); place(hAsmBtnUndo, 112); place(hAsmBtnApply, 112);
+}
+LRESULT CALLBACK asmEditProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (m == WM_KEYDOWN && ctrl && w == 'A') { SendMessageW(h, EM_SETSEL, 0, -1); return 0; }
+    if (m == WM_KEYDOWN && ctrl && w == VK_RETURN) { SendMessageW(GetParent(h), WM_COMMAND, ID_AAPPLY, 0); return 0; }
+    if (m == WM_CHAR && ctrl && w == '\n') return 0;               // Ctrl+Enter also produces a line feed character
+    return CallWindowProcW(asmEditOld, h, m, w, l);
+}
+LRESULT CALLBACK asmProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+        case WM_COMMAND: {
+            if (!hAsm) break;
+            int id = LOWORD(w), note = HIWORD(w);
+            if ((id == ID_ACODE || id == ID_AADDR) && note == EN_CHANGE) { SetTimer(h, ID_ATIMER, 120, nullptr); return 0; }
+            if (id == ID_ACODE && (note == EN_VSCROLL)) { SendMessageW(hAsmList, EM_LINESCROLL, 0, (LPARAM)((int)SendMessageW(hAsmCode, EM_GETFIRSTVISIBLELINE, 0, 0) - (int)SendMessageW(hAsmList, EM_GETFIRSTVISIBLELINE, 0, 0))); return 0; }
+            if (id == ID_APAD && note == BN_CLICKED) { cfg.set("asm_pad", SendMessageW(hAsmPad, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0); asmReassemble(); return 0; }
+            if (id == ID_ALOAD) { asmLoad(); return 0; }
+            if (id == ID_AAPPLY) { asmApply(); return 0; }
+            if (id == ID_AUNDO) { asmUndoLast(); return 0; }
+            if (id == ID_AHELP) { asmHelp(); return 0; }
+            if (id == ID_ASAVE) { int r = saveRomDialog(h); if (r == 1) SetWindowTextW(hAsmStatus, L"ROM saved (includes the assembled code)."); else if (r == -1) SetWindowTextW(hAsmStatus, L"Could not write the file."); return 0; }
+            if (id == ID_ACLOSE) { DestroyWindow(h); return 0; }
+            break;
+        }
+        case WM_TIMER: if (w == ID_ATIMER) { KillTimer(h, ID_ATIMER); if (hAsm) asmReassemble(); } return 0;
+        case WM_SIZE: if (hAsm && w != SIZE_MINIMIZED) asmLayout(LOWORD(l), HIWORD(l)); return 0;
+        case WM_GETMINMAXINFO: { MINMAXINFO* mi = (MINMAXINFO*)l; mi->ptMinTrackSize.x = 620; mi->ptMinTrackSize.y = 400; return 0; }
+        case WM_CLOSE: DestroyWindow(h); return 0;
+        case WM_DESTROY: KillTimer(h, ID_ATIMER); hAsm = nullptr; if (asmFont) { DeleteObject(asmFont); asmFont = nullptr; } asmUndo.clear(); return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+}
+void showAssembler(HWND) {
+    if (hAsm) { if (IsIconic(hAsm)) ShowWindow(hAsm, SW_RESTORE); SetForegroundWindow(hAsm); return; }
+    regClass(L"FlipNESAsm", asmProc);
+    asmFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    RECT r = {0, 0, 820, 560}; DWORD st = WS_OVERLAPPEDWINDOW; AdjustWindowRect(&r, st, FALSE);
+    hAsm = CreateWindowExW(0, L"FlipNESAsm", L"Assembler", st, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, hInst, nullptr);
+    hAsmLblAddr = makeCtl(hAsm, L"STATIC", L"Start address: $", 0, 10, 12, 100, 16, 0);
+    wchar_t pcs[8]; _snwprintf(pcs, 8, L"%04X", nes::cpuRegs().pc & 0xffff);
+    hAsmAddr = makeCtl(hAsm, L"EDIT", pcs, WS_BORDER | ES_AUTOHSCROLL | ES_UPPERCASE | WS_TABSTOP, 112, 8, 56, 22, ID_AADDR); SendMessageW(hAsmAddr, EM_SETLIMITTEXT, 6, 0);
+    hAsmLblCount = makeCtl(hAsm, L"STATIC", L"Instructions:", 0, 184, 12, 76, 16, 0);
+    hAsmCount = makeCtl(hAsm, L"EDIT", L"8", WS_BORDER | ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP, 262, 8, 40, 22, ID_ACOUNT);
+    hAsmBtnLoad = makeCtl(hAsm, L"BUTTON", L"Load code from game", BS_PUSHBUTTON | WS_TABSTOP, 312, 7, 140, 24, ID_ALOAD);
+    hAsmBtnHelp = makeCtl(hAsm, L"BUTTON", L"Syntax help", BS_PUSHBUTTON | WS_TABSTOP, 460, 7, 90, 24, ID_AHELP);
+    hAsmCapSrc = makeCtl(hAsm, L"STATIC", L"Source (assembled as you type)", 0, 10, 40, 300, 16, 0); hAsmCapList = makeCtl(hAsm, L"STATIC", L"Address and bytes", 0, 470, 40, 200, 16, 0);
+    const DWORD ed = WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL;
+    hAsmCode = makeCtl(hAsm, L"EDIT", L"", ed | WS_HSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN | WS_TABSTOP, 10, 58, 450, 380, ID_ACODE);
+    hAsmList = makeCtl(hAsm, L"EDIT", L"", ed | WS_HSCROLL | ES_AUTOHSCROLL | ES_READONLY, 470, 58, 340, 380, ID_ALIST);
+    for (HWND e : {hAsmCode, hAsmList}) SendMessageW(e, WM_SETFONT, (WPARAM)asmFont, TRUE);
+    SendMessageW(hAsmCode, EM_SETLIMITTEXT, 1 << 20, 0);
+    asmEditOld = (WNDPROC)SetWindowLongPtrW(hAsmCode, GWLP_WNDPROC, (LONG_PTR)asmEditProc);
+    hAsmStatus = makeCtl(hAsm, L"STATIC", L"", SS_LEFT, 10, 444, 790, 34, ID_ASTATUS);
+    hAsmPad = makeCtl(hAsm, L"BUTTON", L"Fill left-over bytes with NOP", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 484, 260, 22, ID_APAD); SendMessageW(hAsmPad, BM_SETCHECK, cfg.geti("asm_pad", 1) ? BST_CHECKED : BST_UNCHECKED, 0);
+    hAsmBtnApply = makeCtl(hAsm, L"BUTTON", L"Apply to game", BS_DEFPUSHBUTTON | WS_TABSTOP, 400, 480, 112, 26, ID_AAPPLY);
+    hAsmBtnUndo = makeCtl(hAsm, L"BUTTON", L"Undo last apply", BS_PUSHBUTTON | WS_TABSTOP, 520, 480, 112, 26, ID_AUNDO);
+    hAsmBtnSave = makeCtl(hAsm, L"BUTTON", L"Save ROM...", BS_PUSHBUTTON | WS_TABSTOP, 640, 480, 92, 26, ID_ASAVE);
+    hAsmBtnClose = makeCtl(hAsm, L"BUTTON", L"Close", BS_PUSHBUTTON | WS_TABSTOP, 740, 480, 70, 26, ID_ACLOSE);
+    asmOrigAddr = -1; asmOrigLen = 0; asmUndo.clear();
+    SetWindowTextW(hAsmCode, L"; Type 6502 code here, one instruction per line (Syntax help lists what is understood).\r\n; \"Load code from game\" fills this box with the disassembly at the start address.\r\n");
+    RECT cr; GetClientRect(hAsm, &cr); asmLayout(cr.right, cr.bottom); asmReassemble(); ShowWindow(hAsm, SW_SHOW); SetFocus(hAsmCode);
+}
+// a different game was loaded: patches of the old one cannot be undone any more and the "original code" is gone
+static void asmRomChanged() { asmUndo.clear(); asmOrigAddr = -1; asmOrigLen = 0; if (hAsm) { wchar_t pcs[8]; _snwprintf(pcs, 8, L"%04X", nes::cpuRegs().pc & 0xffff); SetWindowTextW(hAsmAddr, pcs); asmReassemble(); } }
+
+void romChanged() { chtLoad(); chtFill(); tileRomChanged(); asmRomChanged(); }
 
 // ---- video settings --------------------------------------------------------------------------------------------
 namespace {
@@ -525,5 +726,5 @@ void showVideoSettings(HWND owner) {
 }
 
 void tick() {}
-void closeAll() { for (HWND* h : {&hHex, &hPpu, &hTile, &hCht, &hVid}) if (*h) DestroyWindow(*h); }
+void closeAll() { for (HWND* h : {&hHex, &hPpu, &hTile, &hCht, &hVid, &hAsm}) if (*h) DestroyWindow(*h); }
 }
