@@ -1,4 +1,4 @@
-# FlipNESWindows
+# FlipNES for Windows
 
 A native Windows port of **FlipNES v1.95** (the single-file HTML/JavaScript NES emulator). It is not a wrapper around the web page: the
 emulation core was translated to C++17 and the front end is a plain Win32 application (menu bar, status bar, standard dialogs, tool
@@ -35,6 +35,7 @@ Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open
 | Display filters: Flipnote (dithered / solid / 3D) with all its settings, CRT scanlines, aperture grille, CRT composite, NTSC bleed, LCD grid, Game Boy, Virtual Boy, greyscale, sepia, soft | ported |
 | 15 palettes incl. FCEUX generator (tint/hue), load / save `.pal` | ported |
 | Overscan, aspect ratios, integer scaling, GIF recording, screenshots, "bypass screen limits" (no sprite limit, left 8 px) | ported (GIF/PNG written natively) |
+| **Assembler** (Tools > Assembler, Ctrl+Shift+A): 6502 assembler and disassembler with the syntax of the Mesen debugger's assembler, patches the running game, see "Assembler" below | new |
 | Memory viewer / ROM hex editor (CPU, RAM, PRG, CHR, PPU, OAM, palette, find, go to, Save ROM), PPU viewer (nametables with scroll window, pattern tables, palettes) | new native versions |
 
 Added for a desktop app: save-state slots 1-10 plus state files, battery-backed `.sav` files, recent games, `.zip` loading, drag & drop,
@@ -122,6 +123,22 @@ the PPU variants, detection, coin / service / DIP behaviour, the nametable RAM, 
 One real ROM has been run: a Vs. Super Mario Bros. dump (`VS Super Mario Bros. (VS) [a1]`, mapper 99, flag not set). It is detected, boots, shows the correct colours with the
 RP2C04-0004 palette, takes a coin (`CREDIT 01`), starts a 1-player game with Start (so reading Start as the Vs. button "1" is confirmed for this game; the menu item "Start works as the Vs. button 1" turns it
 off), and plays (running, jumping, scrolling). Everything else about the other games is untested.
+
+## Assembler (Tools > Assembler, Ctrl+Shift+A)
+
+A 6502 assembler modelled on the one in the Mesen debugger ("Edit Selected Code"). Type code in the left box; it is assembled as you type and the right box shows the address and bytes
+of every line (or the error). **Apply to game** writes the bytes at the start address into the running game: PRG ROM is patched in the image that the memory viewer edits and
+**Save ROM...** writes out (into the bank that is mapped at that moment), RAM and work RAM are written directly, FDS disk RAM too. **Undo last apply** restores the old bytes.
+**Load code from game** puts the disassembly of N instructions at the start address into the editor; edit a few lines and Apply: a shorter result is padded with NOP (option),
+a longer one asks before it overwrites the next instructions. Ctrl+Enter applies. Not writable: PPU / APU registers, ROM above FDS RAM, the Study Box.
+
+Syntax (as in Mesen): any case; `#$12 #18 #%00010010` immediate; `$12` / `$12,X` / `$12,Y` zero page (1-2 hex digits); `$1234`, `$1234,X`, `$1234,Y` absolute (3-4 digits);
+`($12,X)`, `($12),Y`, `($1234)`; `ASL A` or `ASL`; `name:` labels (forward references work, two passes); branches take a label or an address and become relative offsets
+(a 1 byte operand is used as the raw offset); `.byte $12,$34` (`.db`); `;` comments; official and unofficial opcodes (`SLO`, `LAX`, `DCP`, ...; the `*` the disassembler
+prints after them is accepted). The error categories are Mesen's (invalid instruction, operand out of range, unknown label, relative jump out of range, ...), with the line number.
+Additions that Mesen does not have: `.word` / `.dw`, `.org $addr` (several blocks), `label+1`, `#<label` / `#>label`, `'c'` and `"text"` in `.byte`, alias names (`ISB`, `ASO`, ...).
+One deliberate difference: Mesen emits a 1 byte operand for `JMP $10`; this assembler widens it to the 2 byte absolute form. The code is `src/asm6502.cpp` (portable, tested by
+`tests/asm.cpp`: every opcode round-trips through the disassembler, plus syntax, label, error and patching tests); it is a new implementation, not a copy of Mesen's GPL code.
 
 ## Capture-card and NTSC composite filters (Filter menu)
 
@@ -244,6 +261,7 @@ build workflow is provided (the .wav converter and prepare dialogs, `src/win/wav
 ## Layout
 
     src/nes.h, nes_core.cpp, core_*.inl, data_gen.inc   portable emulation core (data_gen.inc is generated from the original by tools/gen_data.py)
+    src/asm6502.cpp/.h                                    6502 assembler + disassembler (portable); tests/asm.cpp
     src/win/                                              Win32 front end: main, tools (hex/PPU/cheats/video dialogs), video, audio (waveOut), input (keyboard + XInput), util (zip/PNG/GIF/ini)
     src/wav2studybox.cpp/.h, src/win/wavconv.cpp          Study Box recording (.wav) -> .studybox converter (portable decoder + FLAC encoder) and its Windows dialogs
     src/tapeprep.cpp/.h                                   .wav preparation for the converter: fix a recording / build a tape from a sound (portable)
@@ -256,5 +274,5 @@ build workflow is provided (the .wav converter and prepare dialogs, `src/win/wav
 
 Pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start. Pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select. Hold R to rewind.
 Ctrl+O open, Ctrl+R reset, Ctrl+Shift+R power cycle, Pause pause, F5/F7 quick save/load, Tab fast-forward, F11 full screen, F12 screenshot, F9 GIF,
-Ctrl+K cheats, Ctrl+H memory viewer, Ctrl+T PPU viewer, Ctrl+E tile editor (copy/paste tiles with Ctrl+C / Ctrl+V), Ctrl+D switch FDS disk side. Study Box: File > Load Study Box BIOS, then open a .studybox tape.
+Ctrl+K cheats, Ctrl+H memory viewer, Ctrl+Shift+A assembler, Ctrl+T PPU viewer, Ctrl+E tile editor (copy/paste tiles with Ctrl+C / Ctrl+V), Ctrl+D switch FDS disk side. Study Box: File > Load Study Box BIOS, then open a .studybox tape.
 Vs. System games: 5 / 6 insert a coin, hold 9 for the service button, DIP switches and PPU type under Options > Vs. System.

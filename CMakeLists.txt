@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # The emulation core is portable C++ (it also builds on Linux, which is how it is tested against the original JavaScript).
-add_library(nes_core STATIC src/nes_core.cpp)
+add_library(nes_core STATIC src/nes_core.cpp src/asm6502.cpp)
 target_include_directories(nes_core PUBLIC src)
 if(MSVC)
   target_compile_options(nes_core PRIVATE /utf-8 /O2 /wd4244 /wd4267 /wd4146)
