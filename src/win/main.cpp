@@ -8,6 +8,8 @@
 #define NOMINMAX
 #include "../synth.h"
 #include "app.h"
+#include "forge.h"
+#include "../tasfile.h"
 #include "audio.h"
 #include "input.h"
 #include "rewind.h"
@@ -32,7 +34,7 @@ enum {
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
     IDM_CHEATS, IDM_HEX, IDM_ASM, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742, IDM_INSTLOAD = 900, IDM_INSTOFF, IDM_SONGLOAD, IDM_SONGOFF,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742, IDM_INSTLOAD = 900, IDM_INSTOFF, IDM_SONGLOAD, IDM_SONGOFF, IDM_FORGE,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -68,7 +70,7 @@ static bool liveKbOK = false;   // keyboard input allowed right now (set by the 
 // Called by the core whenever the game latches the controllers, so the game sees the newest button state instead of the one from the start of the frame
 static void liveInput() {
     static LARGE_INTEGER lastPoll; LARGE_INTEGER t; QueryPerformanceCounter(&t);
-    if (rewinding || (lastPoll.QuadPart && (t.QuadPart - lastPoll.QuadPart) * 4000 < qpcFreq.QuadPart)) return;   // at most one real poll per 0.25 ms
+    if (forge::active() || rewinding || (lastPoll.QuadPart && (t.QuadPart - lastPoll.QuadPart) * 4000 < qpcFreq.QuadPart)) return;   // at most one real poll per 0.25 ms
     lastPoll = t; nes::keys = input::poll(0, liveKbOK); nes::keys2 = input::poll(1, liveKbOK);
     if (nes::vsActive()) nes::vsSetService(liveKbOK && (GetAsyncKeyState('9') & 0x8000) != 0);   // Vs. System service button: hold 9
 }
@@ -226,13 +228,9 @@ static bool loadMovieData(const std::wstring& path) {
     if (!romActive()) { msgBox(L"Load a game first, then open the movie.", MB_ICONINFORMATION); return false; }
     std::vector<uint8_t> d; if (!readFile(path, d)) { msgBox(L"Could not read the movie file."); return false; }
     nes::Movie m; std::string err; std::wstring ext = extOf(path); bool ok = false;
-    if (ext == L".bk2") {
-        std::vector<ZipEntry> es; std::string log, hdr; if (zipList(d, es)) for (auto& e : es) { std::vector<uint8_t> x; std::string n = lower(e.name); if (n == "input log.txt" && zipRead(d, e, x)) log.assign((char*)x.data(), x.size()); else if (n == "header.txt" && zipRead(d, e, x)) hdr.assign((char*)x.data(), x.size()); }
-        if (log.empty()) { msgBox(L"This does not look like a BizHawk .bk2 movie (no Input Log.txt)."); return false; } ok = nes::movieParseBK2(log, hdr, m, err);
-    } else if (ext == L".r08") ok = nes::movieParseRaw(d.data(), d.size(), true, m, err);
-    else { std::string t((char*)d.data(), d.size()); ok = nes::movieParseText(t, ext == L".fm3" ? "FM3" : "FM2", m, err); }
+    bool exact = false; forge::close(); ok = tas::load(d, U8(ext), m, exact, err);
     if (!ok) { msgBox(L"This movie cannot be played: " + W(err), MB_ICONWARNING); return false; }
-    nes::tasOffset = cfg.getd("tas_offset", -2.5); if (!nes::movieStart(m, err)) { msgBox(W(err)); return false; }
+    nes::tasOffset = exact ? 0 : cfg.getd("tas_offset", -2.5); if (!nes::movieStart(m, err)) { msgBox(W(err)); return false; }
     audio::clear(); std::wstring note = m.note.empty() ? L"" : L" (" + W(m.note) + L")"; setStatus(L"Playing " + baseName(path, true) + L": " + std::to_wstring(m.n) + L" frames" + note + L"."); return true;
 }
 
@@ -296,7 +294,7 @@ static void buildMenu() {
     HMENU ep = sub(a, L"&EPSM expansion audio"); add(ep, IDM_EPSM + 0, L"Auto (header or $401C-$401F write)"); add(ep, IDM_EPSM + 1, L"Always on"); add(ep, IDM_EPSM + 2, L"Off"); sep(ep); add(ep, IDM_EPSMVOL + 0, L"Volume 100%"); add(ep, IDM_EPSMVOL + 1, L"Volume 200%");
     HMENU i = sub(hMenu, L"&Input"); add(i, IDM_CONTROLS, L"&Configure controllers..."); sep(i); add(i, IDM_OPPOSITES, L"Allow &opposite D-pad directions (Left+Right, Up+Down)");
     HMENU t = sub(hMenu, L"&Tools"); add(t, IDM_CHEATS, L"&Cheats...\tCtrl+K"); add(t, IDM_HEX, L"&Memory viewer / ROM hex editor...\tCtrl+H"); add(t, IDM_PPU, L"&PPU viewer...\tCtrl+T"); add(t, IDM_TILES, L"Tile &editor...\tCtrl+E"); add(t, IDM_ASM, L"&Assembler (6502)...\tCtrl+Shift+A"); sep(t);
-    HMENU mv = sub(t, L"&Movie (TAS) playback"); add(mv, IDM_MOVIE_PLAY, L"Play movie from power-on..."); add(mv, IDM_MOVIE_STOP, L"Stop movie"); add(mv, IDM_MOVIE_OFFSET, L"Input offset in frames..."); sep(mv); HMENU tr = sub(mv, L"Power-on RAM"); add(tr, IDM_TASRAM + 0, L"All $00"); add(tr, IDM_TASRAM + 1, L"FCEUX pattern"); add(tr, IDM_TASRAM + 2, L"All $FF");
+    HMENU mv = sub(t, L"&Movie (TAS) playback"); add(mv, IDM_FORGE, L"FrameForge (TAS maker)..."); add(mv, IDM_MOVIE_PLAY, L"Play movie from power-on..."); add(mv, IDM_MOVIE_STOP, L"Stop movie"); add(mv, IDM_MOVIE_OFFSET, L"Input offset in frames..."); sep(mv); HMENU tr = sub(mv, L"Power-on RAM"); add(tr, IDM_TASRAM + 0, L"All $00"); add(tr, IDM_TASRAM + 1, L"FCEUX pattern"); add(tr, IDM_TASRAM + 2, L"All $FF");
     HMENU h = sub(hMenu, L"&Help"); add(h, IDM_KEYS, L"&Keyboard shortcuts"); add(h, IDM_ABOUT, L"&About FlipNES");
 }
 static void checkRange(int first, int count, int sel) { for (int i = 0; i < count; i++) CheckMenuItem(hMenu, first + i, MF_BYCOMMAND | (i == sel ? MF_CHECKED : MF_UNCHECKED)); }
@@ -495,7 +493,8 @@ static void doCommand(int id) {
         case IDM_ASM: if (romActive()) tools::showAssembler(hMain); else setStatus(L"Load a game first."); break;
         case IDM_CONTROLS: input::showConfig(hMain); break;
         case IDM_OPPOSITES: input::allowOpposites = !input::allowOpposites; cfg.set("allow_opposite_dpad", input::allowOpposites ? 1 : 0); setStatus(input::allowOpposites ? L"Opposite D-pad directions are now allowed." : L"Opposite D-pad directions are now blocked."); break;
-        case IDM_MOVIE_PLAY: if (pickFile(false, L"Movies (*.fm2;*.fm3;*.bk2;*.r08)\0*.fm2;*.fm3;*.bk2;*.r08\0All files\0*.*\0", L"fm2", p)) loadMovieData(p); break;
+        case IDM_MOVIE_PLAY: if (pickFile(false, L"TAS movies\0*.fliptas;*.fm2;*.fm3;*.bk2;*.tasproj;*.tasproject;*.r08;*.txt\0All files\0*.*\0", L"fm2", p)) loadMovieData(p); break;
+        case IDM_FORGE: if (romActive()) forge::show(hMain); else msgBox(L"Load a game first."); break;
         case IDM_MOVIE_STOP: nes::movieStop(false); setStatus(L"Movie stopped. You have control."); break;
         case IDM_MOVIE_OFFSET: { double v = cfg.getd("tas_offset", -2.5); if (tools::promptNumber(hMain, L"Movie input offset", L"Frames (negative = input is applied earlier; fractions allowed):", v)) { cfg.setd("tas_offset", v); nes::tasOffset = v; } break; }
         case IDM_KEYS: msgBox(L"Ctrl+O  open a game\nCtrl+R  reset    Ctrl+Shift+R  power cycle\nPause / Ctrl+P  pause\nF5 / F7  quick save / load (slot chosen in File > Select slot)\nTab (hold)  fast forward x4\nF11 / Alt+Enter  full screen (Esc leaves it)\nF12  screenshot    F9  record GIF\nCtrl+K  cheats    Ctrl+H  memory viewer    Ctrl+T  PPU viewer    Ctrl+E  tile editor    Ctrl+Shift+A  assembler\nCtrl+D  switch FDS disk side\nHold R  rewind (Emulation > Rewind sets the length)\nVs. System games:  5 / 6  insert coin 1 / 2,  hold 9  service button (DIP switches: Options > Vs. System)\n\nDefault pad 1: arrows, Z = B, X = A, Shift = Select, Enter = Start.\nDefault pad 2: W/A/S/D, F = B, G = A, T = Start, Y = Select.\nChange them in Input > Configure controllers.", MB_ICONINFORMATION); break;
@@ -527,7 +526,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_DROPFILES: {
             wchar_t p[MAX_PATH]; if (DragQueryFileW((HDROP)w, 0, p, MAX_PATH)) {
                 std::wstring e = extOf(p);
-                if (e == L".fm2" || e == L".fm3" || e == L".bk2" || e == L".r08") loadMovieData(p);
+                if (tas::isMovie(U8(e)) && e != L".txt") loadMovieData(p);
                 else if (e == L".fns") { std::vector<uint8_t> d; std::string er; if (readFile(p, d) && nes::loadState(d.data(), d.size(), er)) setStatus(L"State loaded."); else setStatus(L"State not loaded: " + W(er)); }
                 else if (e == L".pal") { std::vector<uint8_t> d; if (readFile(p, d) && d.size() >= 192) { uint32_t rgb[64]; for (int i = 0; i < 64; i++) rgb[i] = d[i * 3] << 16 | d[i * 3 + 1] << 8 | d[i * 3 + 2]; nes::setPaletteRGB(rgb); palId = "custom"; nes::repaintFromIndices(); repaintNow(); } }
                 else if ((e != L".wav" && synth::isInstrument(U8(e))) || synth::isSong(U8(e))) useSoundFile(p, true);
@@ -573,7 +572,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
         bool bgPause = cfg.geti("bg_pause", 1) && !fg; if (bgPause != inBackground) { inBackground = bgPause; audio::clear(); }
         bool active = romActive() && !nes::paused && !modalLoop && !inBackground && !IsIconic(hMain);
         synth::setHeld(nes::paused || inBackground || rewinding || IsIconic(hMain));
-        if (active) {
+        if (forge::active()) { acc = 0; forge::run(dt); }
+        else if (active) {
             bool tab = fg && (GetAsyncKeyState(VK_TAB) & 0x8000); double mul = SPEEDS[speedSel] / 100.0 * (tab ? 4 : 1); nes::ffw = mul > 1.0; acc += dt * mul; int ran = 0, maxFrames = mul > 1.5 ? 12 : 3;
             while (acc >= nes::FT && ran < maxFrames) {
                 bool kbOK = fg && GetForegroundWindow() == hMain;
