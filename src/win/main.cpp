@@ -6,6 +6,7 @@
 #define _UNICODE
 #endif
 #define NOMINMAX
+#include "../synth.h"
 #include "app.h"
 #include "audio.h"
 #include "input.h"
@@ -31,7 +32,7 @@ enum {
     IDM_FULLSCREEN, IDM_INTSCALE, IDM_BILINEAR, IDM_SHOWFPS, IDM_PALLOAD, IDM_PALSAVE, IDM_VIDSETTINGS,
     IDM_CHEATS, IDM_HEX, IDM_ASM, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
-    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742,
+    IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742, IDM_INSTLOAD = 900, IDM_INSTOFF, IDM_SONGLOAD, IDM_SONGOFF,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -157,8 +158,21 @@ static void applyOptions() {
     nes::epMode = cfg.geti("epsm", 0); nes::epVol = cfg.geti("epsm_vol", 1); nes::swOn = cfg.geti("sweep", 1) != 0; nes::bySpr = cfg.geti("by_spr", 0); nes::byL8 = cfg.geti("by_l8", 0);
     audio::setVolume(VOLS[volSel] / 100.0); nes::tasRamMode = cfg.geti("tas_ram", 0); nes::tasOffset = cfg.getd("tas_offset", -2.5);
 }
-static void midiSend(int a, int b, int c) { if (hmo) midiOutShortMsg(hmo, (DWORD)(a | b << 8 | c << 16)); }
+static void midiSend(int a, int b, int c) { if (!synth::midi(a, b, c) && hmo) midiOutShortMsg(hmo, (DWORD)(a | b << 8 | c << 16)); }
 static void startAudio() { int lat = LATS[latSel]; if (!audio::start(48000, lat)) setStatus(L"Could not open the sound device; running without sound."); nes::setOutputRate(48000); }
+
+// ---- instruments and MIDI songs -----------------------------------------------------------------------------------
+static bool useSoundFile(const std::wstring& p, bool select) {
+    std::string e = U8(extOf(p)), err;
+    if (synth::isSong(e)) {
+        if (!synth::loadSong(p, err)) { setStatus(L"Song not loaded: " + W(err)); return false; }
+        cfg.sets("song", U8(p)); setStatus(synth::hasInstrument() ? L"Playing (looped): " + baseName(p, true) : L"Song ready. Now load an instrument (.sf2 ...) to hear it."); return true;
+    }
+    if (!synth::loadInstrument(p, 48000, err)) { setStatus(L"Instrument not loaded: " + W(err)); return false; }
+    cfg.sets("instrument", U8(p));
+    if (select) { if (outSel != 1 && outSel != 4) outSel = 1; midiOpen(); applyOptions(); setStatus(L"The APU now plays through " + baseName(p, true)); }
+    return true;
+}
 
 // ---- loading games and movies -------------------------------------------------------------------------------------
 static bool loadMovieData(const std::wstring& path);
@@ -278,6 +292,7 @@ static void buildMenu() {
     HMENU ou = sub(a, L"&Output"); add(ou, IDM_OUTPUT + 0, L"8-bit sound (APU)"); add(ou, IDM_OUTPUT + 2, L"8-bit sound (APU), bitcrushed"); add(ou, IDM_OUTPUT + 3, L"Off"); hMidiMenu = sub(ou, L"MIDI output device (the APU as notes)");
     add(hMidiMenu, IDM_MIDI + 0, L"Windows default synth"); UINT nd = midiOutGetNumDevs(); for (UINT i = 0; i < nd && i < 15; i++) { MIDIOUTCAPSW c; if (midiOutGetDevCapsW(i, &c, sizeof c) == MMSYSERR_NOERROR) add(hMidiMenu, IDM_MIDI + 1 + i, c.szPname); }
     sep(hMidiMenu); add(hMidiMenu, IDM_OUTPUT + 4, L"MarioNES MIDI");
+    sep(a); add(a, IDM_INSTLOAD, L"Load &instrument (SF2, SF3, SFZ, WAV, FLAC, MP3, OGG, AIFF)..."); add(a, IDM_INSTOFF, L"Unload instrument"); add(a, IDM_SONGLOAD, L"Play &MIDI file as music..."); add(a, IDM_SONGOFF, L"Stop MIDI file"); sep(a);
     HMENU ep = sub(a, L"&EPSM expansion audio"); add(ep, IDM_EPSM + 0, L"Auto (header or $401C-$401F write)"); add(ep, IDM_EPSM + 1, L"Always on"); add(ep, IDM_EPSM + 2, L"Off"); sep(ep); add(ep, IDM_EPSMVOL + 0, L"Volume 100%"); add(ep, IDM_EPSMVOL + 1, L"Volume 200%");
     HMENU i = sub(hMenu, L"&Input"); add(i, IDM_CONTROLS, L"&Configure controllers..."); sep(i); add(i, IDM_OPPOSITES, L"Allow &opposite D-pad directions (Left+Right, Up+Down)");
     HMENU t = sub(hMenu, L"&Tools"); add(t, IDM_CHEATS, L"&Cheats...\tCtrl+K"); add(t, IDM_HEX, L"&Memory viewer / ROM hex editor...\tCtrl+H"); add(t, IDM_PPU, L"&PPU viewer...\tCtrl+T"); add(t, IDM_TILES, L"Tile &editor...\tCtrl+E"); add(t, IDM_ASM, L"&Assembler (6502)...\tCtrl+Shift+A"); sep(t);
@@ -405,8 +420,16 @@ static void doCommand(int id) {
     if (id >= IDM_SPEED && id < IDM_SPEED + 6) { speedSel = id - IDM_SPEED; cfg.set("speed", speedSel); return; }
     if (id >= IDM_VOL && id < IDM_VOL + 5) { volSel = id - IDM_VOL; audio::setVolume(VOLS[volSel] / 100.0); return; }
     if (id >= IDM_LAT && id < IDM_LAT + 4) { latSel = id - IDM_LAT; startAudio(); return; }
-    if (id >= IDM_MIDI && id < IDM_MIDI + 16) { midiDev = id - IDM_MIDI - 1; outSel = 1; midiOpen(); applyOptions(); setStatus(L"The APU now plays through a MIDI device."); return; }
-    if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3 || id == IDM_OUTPUT + 4) { outSel = id - IDM_OUTPUT; midiOpen(); applyOptions(); if (outSel == 4) setStatus(hmo ? L"MarioNES MIDI: the APU plays through the Windows default MIDI synth." : L"MarioNES MIDI: could not open the Windows MIDI synth."); return; }
+    if (id == IDM_INSTLOAD || id == IDM_SONGLOAD) {
+        bool s = id == IDM_SONGLOAD; wchar_t path[MAX_PATH] = L""; OPENFILENAMEW of = {sizeof of}; of.hwndOwner = hMain; of.lpstrFile = path; of.nMaxFile = MAX_PATH; of.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+        of.lpstrFilter = s ? L"MIDI files\0*.mid;*.midi;*.rmi;*.kar\0" : L"Instruments and sounds\0*.sf2;*.sf3;*.sfo;*.sfz;*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg\0";
+        if (GetOpenFileNameW(&of)) useSoundFile(path, true);
+        return;
+    }
+    if (id == IDM_INSTOFF) { synth::unloadInstrument(); cfg.sets("instrument", ""); midiOpen(); setStatus(L"Instrument unloaded."); return; }
+    if (id == IDM_SONGOFF) { synth::unloadSong(); cfg.sets("song", ""); return; }
+    if (id >= IDM_MIDI && id < IDM_MIDI + 16) { synth::unloadInstrument(); cfg.sets("instrument", ""); midiDev = id - IDM_MIDI - 1; outSel = 1; midiOpen(); applyOptions(); setStatus(L"The APU now plays through a MIDI device."); return; }
+    if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3 || id == IDM_OUTPUT + 4) { outSel = id - IDM_OUTPUT; synth::panic(); midiOpen(); applyOptions(); if (outSel == 4) setStatus(hmo ? L"MarioNES MIDI: the APU plays through the Windows default MIDI synth." : L"MarioNES MIDI: could not open the Windows MIDI synth."); return; }
     if (id >= IDM_EPSM && id < IDM_EPSM + 3) { cfg.set("epsm", id - IDM_EPSM); applyOptions(); return; }
     if (id >= IDM_EPSMVOL && id < IDM_EPSMVOL + 2) { cfg.set("epsm_vol", id - IDM_EPSMVOL + 1); applyOptions(); return; }
     if (id >= IDM_TASRAM && id < IDM_TASRAM + 3) { cfg.set("tas_ram", id - IDM_TASRAM); applyOptions(); return; }
@@ -507,6 +530,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if (e == L".fm2" || e == L".fm3" || e == L".bk2" || e == L".r08") loadMovieData(p);
                 else if (e == L".fns") { std::vector<uint8_t> d; std::string er; if (readFile(p, d) && nes::loadState(d.data(), d.size(), er)) setStatus(L"State loaded."); else setStatus(L"State not loaded: " + W(er)); }
                 else if (e == L".pal") { std::vector<uint8_t> d; if (readFile(p, d) && d.size() >= 192) { uint32_t rgb[64]; for (int i = 0; i < 64; i++) rgb[i] = d[i * 3] << 16 | d[i * 3 + 1] << 8 | d[i * 3 + 2]; nes::setPaletteRGB(rgb); palId = "custom"; nes::repaintFromIndices(); repaintNow(); } }
+                else if ((e != L".wav" && synth::isInstrument(U8(e))) || synth::isSong(U8(e))) useSoundFile(p, true);
                 else openGame(p);
             } DragFinish((HDROP)w); return 0;
         }
@@ -538,6 +562,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
     hMain = CreateWindowExW(0, L"FlipNESMain", L"FlipNES", WS_OVERLAPPEDWINDOW, startX, startY, 800, 600, nullptr, hMenu, hi, nullptr);
     palId = palId.empty() ? "hw" : palId; if (palId != "custom") nes::palPresetApply(palId.c_str(), cfg.geti("pal_tint", 56), cfg.geti("pal_hue", 72));
     startAudio(); midiOpen(); resizeToScale(scaleSel); ShowWindow(hMain, nShow); updateTitle(); setStatus(L"Ready. Open a game with File > Open, or drop one on the window."); midiOpen();
+    for (const char* k : {"instrument", "song"}) { std::string p = cfg.gets(k); if (!p.empty()) useSoundFile(W(p), false); }
     int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc); if (argc > 1) { std::wstring a = argv[1]; std::wstring e = extOf(a); if (e == L".fm2" || e == L".bk2") {} else openGame(a); if (argc > 2) loadMovieData(argv[2]); } if (argv) LocalFree(argv);
     QueryPerformanceFrequency(&qpcFreq); LARGE_INTEGER last; QueryPerformanceCounter(&last); fpsT0 = last; double acc = 0; DWORD lastSave = GetTickCount(); bool quit = false;
     while (!quit) {
@@ -547,6 +572,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
         bool fg = GetForegroundWindow() == hMain || (GetForegroundWindow() && GetWindow(GetForegroundWindow(), GW_OWNER) == hMain);
         bool bgPause = cfg.geti("bg_pause", 1) && !fg; if (bgPause != inBackground) { inBackground = bgPause; audio::clear(); }
         bool active = romActive() && !nes::paused && !modalLoop && !inBackground && !IsIconic(hMain);
+        synth::setHeld(nes::paused || inBackground || rewinding || IsIconic(hMain));
         if (active) {
             bool tab = fg && (GetAsyncKeyState(VK_TAB) & 0x8000); double mul = SPEEDS[speedSel] / 100.0 * (tab ? 4 : 1); nes::ffw = mul > 1.0; acc += dt * mul; int ran = 0, maxFrames = mul > 1.5 ? 12 : 3;
             while (acc >= nes::FT && ran < maxFrames) {

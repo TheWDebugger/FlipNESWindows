@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "../synth.h"
 #include <windows.h>
 #include <mmsystem.h>
 #include <algorithm>
@@ -26,6 +27,7 @@ void push(const float* s, int n) {
     double maxFill = target * 3 + 4096; if (wc - rp > maxFill) rp = (double)wc - target;
 }
 static void pull(int16_t* out, int frames) {
+    static std::vector<float> syn; syn.assign(frames, 0.f); synth::render(syn.data(), frames);
     std::lock_guard<std::mutex> l(mu); double fill = (double)wc - rp;
     if (starving && fill >= target * 0.75) starving = false;
     double ratio = 1.0 + std::max(-0.03, std::min(0.03, (fill - target) / (target * 12)));
@@ -33,7 +35,7 @@ static void pull(int16_t* out, int frames) {
     for (int i = 0; i < frames; i++) {
         if (!starving && rp + 1 < (double)wc) { long long k = (long long)rp; double f = rp - k; float a = ring[(size_t)k & rmask], b = ring[(size_t)(k + 1) & rmask]; last = a + (b - a) * (float)f; rp += ratio; }
         else { last *= 0.995f; if (rp + 1 >= (double)wc) starving = true; }
-        float x = last * v; x = x > 1 ? 1 : x < -1 ? -1 : x; int16_t s = (int16_t)(x * 32000); out[i * 2] = s; out[i * 2 + 1] = s;
+        float x = (last + syn[i]) * v; x = x > 1 ? 1 : x < -1 ? -1 : x; int16_t s = (int16_t)(x * 32000); out[i * 2] = s; out[i * 2 + 1] = s;
     }
 }
 static DWORD WINAPI worker(LPVOID) {
