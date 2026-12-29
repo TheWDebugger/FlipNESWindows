@@ -25,6 +25,11 @@ Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open
 SFZ support covers the common opcodes (key/velocity ranges, tuning, volume, pan, loops, amplitude envelope); samples are mixed to mono and filters/LFOs are ignored.
 Decoders in `src/third_party`: TinySoundFont (MIT), stb_vorbis and dr_libs (public domain or MIT).
 
+## 2A03 Sound Experiments
+
+**2A03 Sound Experiments** (menu bar) remaps the pulse duty cycles. *Swap duty cycles: 25% / 50%* behaves like the option in FCEUX and MesenCE: it acts on writes to `$4000`/`$4004` (so it takes effect at the game's next write) and leaves MMC5 alone.
+There are more preset swaps, a custom mapping for each of the four duties, per-pulse switches, an MMC5 switch and a pulse 1 / pulse 2 duty exchange. All are off by default and are remembered.
+
 ## FrameForge (TAS maker)
 
 Load a game, then **Tools > Movie (TAS) playback > FrameForge**. Click a cell to toggle a button, drag to draw inputs (start on a pressed cell to erase; drag past the bottom to make the movie longer), use **Add frames...** to append blank frames, double-click a frame number to jump to it.
