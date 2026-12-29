@@ -115,6 +115,7 @@ static void drawFrame(HDC dc) {
 }
 static void present() { HDC dc = GetDC(hMain); if (dc) { drawFrame(dc); ReleaseDC(hMain, dc); } }
 void repaintNow() { if (romActive()) renderFrame(); InvalidateRect(hMain, nullptr, FALSE); }
+void showFrames(int ran) { if (romActive()) { fpsFrames += ran; renderFrame(); present(); } }
 std::string currentPaletteId() { return palId; }
 void applyPalette() { nes::palPresetApply(palId == "custom" ? "hw" : palId.c_str(), cfg.geti("pal_tint", 56), cfg.geti("pal_hue", 72)); nes::repaintFromIndices(); repaintNow(); }
 static void resizeToScale(int s) {
@@ -592,7 +593,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
         if (el >= 1.0) { fpsVal = fpsFrames / el; fpsFrames = 0; fpsT0 = now; if (fpsShow && romActive() && active) { wchar_t b[32]; _snwprintf(b, 32, L"%.1f fps", fpsVal); setPart(2, b); } else if (!active) setPart(2, nes::paused ? L"paused" : L""); setPart(1, romActive() ? std::wstring(nes::reg ? L"PAL" : L"NTSC") + (nes::animIsActive() ? std::wstring(L"  animation") : L"  mapper " + std::to_wstring(nes::mapper)) : L""); if (!nes::movieActive() && romActive()) setPart(3, L""); }
         if (statusUntil && GetTickCount() > statusUntil) { statusUntil = 0; SendMessageW(hStatus, SB_SETTEXTW, 0, (LPARAM)L""); }
         if (batteryDirty && GetTickCount() - lastSave > 30000) { saveBattery(); lastSave = GetTickCount(); }
-        MsgWaitForMultipleObjectsEx(0, nullptr, active ? 1 : 15, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        MsgWaitForMultipleObjectsEx(0, nullptr, active || forge::active() ? 1 : 15, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
     saveBattery(); saveConfig(); gif.open = false; midiClose(); audio::stop(); tools::closeAll(); timeEndPeriod(1); return 0;
 }

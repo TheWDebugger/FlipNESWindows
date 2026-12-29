@@ -14,6 +14,7 @@ void setStatus(const std::wstring& s);
 void repaintNow();                 // re-run the filters on the current picture and redraw
 void applyPalette();               // after the palette settings changed
 std::wstring currentRomPath();
+void showFrames(int ran);             // draw the newest picture immediately (not via WM_PAINT) and count it for the fps display
 
 std::string currentPaletteId();    // id of the palette selected in the View menu ("custom" after loading a .pal)
 
