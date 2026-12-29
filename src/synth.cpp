@@ -161,7 +161,14 @@ tsf* build(const std::vector<Ops>& regs, const fs::path& dir, bool loopWhole) {
     return f;
 }
 
-void resetChannels(tsf* f) { for (int c = 0; c < 16; c++) tsf_channel_set_presetnumber(f, c, program[c], c == 9); }
+// The APU asks for programs 80/81/82 by duty cycle. In a General MIDI font 81 and 82 are a sawtooth and a
+// calliope, which are not pulse waves, so use the square lead (80) for every duty there.
+int apuProgram(tsf* f, int c, int p) {
+    if (c > 1 || (p != 81 && p != 82)) return p;
+    const char* n = tsf_bank_get_presetname(f, 0, 81);
+    return n && low(n).find("saw") != std::string::npos ? 80 : p;
+}
+void resetChannels(tsf* f) { for (int c = 0; c < 16; c++) tsf_channel_set_presetnumber(f, c, apuProgram(f, c, program[c]), c == 9); }
 // Moves a note the preset has no sample for by whole octaves to the nearest one it can play.
 int fold(tsf* f, int c, int key) {
     int i = tsf_channel_get_preset_index(f, c); if (i < 0 || i >= f->presetNum) return key;
@@ -230,7 +237,14 @@ bool midi(int status, int d1, int d2) {
     if ((status & 0xf0) == 0xc0) program[status & 15] = d1;
     if (!apu) return false;
     if (noDrums && (status & 15) == 9 && (status & 0xf0) == 0x90) return true;   // no drum kit: stay quiet rather than sing the noise channel
-    apply(apu, status, d1, d2); return true;
+    int type = status & 0xf0, c = status & 15;
+    if (type == 0xc0) d1 = apuProgram(apu, c, d1);
+    // TinySoundFont cubes the expression value, but APU volume is linear: send the cube root so 7/15 stays about half as loud.
+    if (type == 0xb0 && d1 == 11) d2 = (int)std::lround(127 * std::cbrt(d2 / 127.0));
+    apply(apu, status, d1, d2);
+    // An APU channel plays one note at a time: don't let the preset's release tail ring under the next note.
+    if (c < 3 && (type == 0x80 || (type == 0x90 && !d2))) tsf_channel_sounds_off_all(apu, c);
+    return true;
 }
 void panic() { std::lock_guard<std::mutex> l(mu); if (apu) for (int c = 0; c < 16; c++) tsf_channel_note_off_all(apu, c); }
 void setHeld(bool h) { held = h; }
