@@ -25,6 +25,13 @@ Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open
 SFZ support covers the common opcodes (key/velocity ranges, tuning, volume, pan, loops, amplitude envelope); samples are mixed to mono and filters/LFOs are ignored.
 Decoders in `src/third_party`: TinySoundFont (MIT), stb_vorbis and dr_libs (public domain or MIT).
 
+## FrameForge (TAS maker)
+
+Load a game, then **Tools > Movie (TAS) playback > FrameForge**. Click a cell to toggle a button, double-click a frame number to jump to it.
+`\` plays and pauses, `[` and `]` step one frame. Untick **Movie is Read-Only** to record the buttons you hold. The layout follows the FCEUX TAS Editor; markers are saved in `.fliptas` only, bookmarks and history last until you close the window.
+Opens and saves `.fliptas`, `.fm2`, `.fm3`, `.bk2`, `.tasproj`, `.r08` and BizHawk input logs (`.txt`); `.tasproject` is read too.
+Only inputs are stored (no TAS Editor or TAStudio markers, branches or greenzone). `.r08` cannot hold resets.
+
 ## What is ported
 
 | Area | Status |
