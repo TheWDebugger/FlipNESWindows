@@ -35,7 +35,7 @@ enum {
     IDM_CHEATS, IDM_HEX, IDM_ASM, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
     IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742, IDM_INSTLOAD = 900, IDM_INSTOFF, IDM_SONGLOAD, IDM_SONGOFF, IDM_FORGE,
-    IDM_DUTYPRE = 800, IDM_DUTYMAP = 820, IDM_DUTYP1 = 840, IDM_DUTYP2, IDM_DUTYEXCH, IDM_DUTYMMC5, IDM_DUTYRESET,
+    IDM_DUTYPRE = 800, IDM_DUTYMAP = 820, IDM_DUTYP1 = 840, IDM_DUTYP2, IDM_DUTYEXCH, IDM_DUTYMMC5, IDM_DUTYRESET, IDM_TRIWAVE = 850, IDM_NDUTY = 860, IDM_NMODE = 870,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -177,6 +177,8 @@ static const int NDUTYPRE = (int)(sizeof DUTYPRE / sizeof DUTYPRE[0]);
 static const wchar_t* DUTYNAME[4] = {L"12.5%", L"25%", L"50%", L"75%"};
 
 static void applyOptions() {
+    { int w = cfg.geti("tri_wave", 0); static const int FALL[3] = {4, 8, 24}; nes::triDuty = w >= 1 && w <= 4 ? w - 1 : -1; nes::triFall = w >= 5 && w <= 7 ? FALL[w - 5] : 16;
+      int n = cfg.geti("noise_mode", 0); nes::noiseForce = n == 1 ? 0 : n == 2 ? 1 : -1; nes::noiseSwap = n == 3; nes::noiseDuty = cfg.geti("noise_duty", 2) & 3; }
     { int m = cfg.geti("duty_map", dmap(0, 1, 2, 3)); for (int i = 0; i < 4; i++) nes::dutyMap[i] = (unsigned char)(m >> (i * 2) & 3); }
     nes::dutyMask = cfg.geti("duty_mask", 3) & 3; nes::dutyExchange = cfg.geti("duty_exchange", 0) != 0; nes::dutyMmc5 = cfg.geti("duty_mmc5", 0) != 0;
     nes::outMode = outSel == 1 ? 1 : outSel == 3 ? 2 : outSel == 4 ? 3 : 0; nes::crushOn = outSel == 2;
@@ -315,12 +317,16 @@ static void buildMenu() {
     sep(hMidiMenu); add(hMidiMenu, IDM_OUTPUT + 4, L"MarioNES MIDI");
     sep(a); add(a, IDM_INSTLOAD, L"Load &instrument (SF2, SF3, SFZ, WAV, FLAC, MP3, OGG, AIFF)..."); add(a, IDM_INSTOFF, L"Unload instrument"); add(a, IDM_SONGLOAD, L"Play &MIDI file as music..."); add(a, IDM_SONGOFF, L"Stop MIDI file"); sep(a);
     HMENU ep = sub(a, L"&EPSM expansion audio"); add(ep, IDM_EPSM + 0, L"Auto (header or $401C-$401F write)"); add(ep, IDM_EPSM + 1, L"Always on"); add(ep, IDM_EPSM + 2, L"Off"); sep(ep); add(ep, IDM_EPSMVOL + 0, L"Volume 100%"); add(ep, IDM_EPSMVOL + 1, L"Volume 200%");
-    HMENU x = sub(hMenu, L"2A03 Sound &Experiments");
+    sep(a); HMENU x = sub(a, L"2A03 Sound &Experiments");
     for (int k = 0; k < NDUTYPRE; k++) { add(x, IDM_DUTYPRE + k, DUTYPRE[k].name); if (k < 2) sep(x); }
     sep(x); { HMENU cu = sub(x, L"&Custom duty mapping");
         for (int from = 0; from < 4; from++) { wchar_t b[32]; _snwprintf(b, 32, L"%ls plays as", DUTYNAME[from]); HMENU m = sub(cu, b); for (int to = 0; to < 4; to++) add(m, IDM_DUTYMAP + from * 4 + to, DUTYNAME[to]); } }
     add(x, IDM_DUTYP1, L"Apply mapping to pulse &1"); add(x, IDM_DUTYP2, L"Apply mapping to pulse &2"); add(x, IDM_DUTYMMC5, L"Apply mapping to &MMC5 pulses too");
-    add(x, IDM_DUTYEXCH, L"E&xchange duties between pulse 1 and pulse 2"); sep(x); add(x, IDM_DUTYRESET, L"&Reset all experiments");
+    add(x, IDM_DUTYEXCH, L"E&xchange duties between pulse 1 and pulse 2"); sep(x);
+    { HMENU tw = sub(x, L"&Triangle waveform"); const wchar_t* tn[8] = {L"Normal triangle", L"Pulse, 12.5% duty", L"Pulse, 25% duty", L"Pulse, 50% duty", L"Pulse, 75% duty", L"Skewed triangle, 12.5% falling", L"Skewed triangle, 25% falling", L"Skewed triangle, 75% falling"}; for (int k = 0; k < 8; k++) add(tw, IDM_TRIWAVE + k, tn[k]); }
+    { HMENU nd2 = sub(x, L"&Noise duty"); const wchar_t* nn[4] = {L"12.5%", L"25%", L"50% (normal)", L"75%"}; for (int k = 0; k < 4; k++) add(nd2, IDM_NDUTY + k, nn[k]); }
+    { HMENU nm = sub(x, L"N&oise mode"); const wchar_t* mn[4] = {L"As the game sets it", L"Always long", L"Always short (metallic)", L"Swap long and short"}; for (int k = 0; k < 4; k++) add(nm, IDM_NMODE + k, mn[k]); }
+    sep(x); add(x, IDM_DUTYRESET, L"&Reset all experiments");
     HMENU i = sub(hMenu, L"&Input"); add(i, IDM_CONTROLS, L"&Configure controllers..."); sep(i); add(i, IDM_OPPOSITES, L"Allow &opposite D-pad directions (Left+Right, Up+Down)");
     HMENU t = sub(hMenu, L"&Tools"); add(t, IDM_CHEATS, L"&Cheats...\tCtrl+K"); add(t, IDM_HEX, L"&Memory viewer / ROM hex editor...\tCtrl+H"); add(t, IDM_PPU, L"&PPU viewer...\tCtrl+T"); add(t, IDM_TILES, L"Tile &editor...\tCtrl+E"); add(t, IDM_ASM, L"&Assembler (6502)...\tCtrl+Shift+A"); sep(t);
     HMENU mv = sub(t, L"&Movie (TAS) playback"); add(mv, IDM_FORGE, L"FrameForge (TAS maker)..."); add(mv, IDM_MOVIE_PLAY, L"Play movie from power-on..."); add(mv, IDM_MOVIE_STOP, L"Stop movie"); add(mv, IDM_MOVIE_OFFSET, L"Input offset in frames..."); sep(mv); HMENU tr = sub(mv, L"Power-on RAM"); add(tr, IDM_TASRAM + 0, L"All $00"); add(tr, IDM_TASRAM + 1, L"FCEUX pattern"); add(tr, IDM_TASRAM + 2, L"All $FF");
@@ -378,6 +384,7 @@ static void updateMenus() {
     { int m = cfg.geti("duty_map", dmap(0, 1, 2, 3)), mask = cfg.geti("duty_mask", 3);
       for (int k = 0; k < NDUTYPRE; k++) chk(IDM_DUTYPRE + k, DUTYPRE[k].map == m);
       for (int from = 0; from < 4; from++) checkRange(IDM_DUTYMAP + from * 4, 4, m >> (from * 2) & 3);
+      checkRange(IDM_TRIWAVE, 8, cfg.geti("tri_wave", 0)); checkRange(IDM_NDUTY, 4, cfg.geti("noise_duty", 2)); checkRange(IDM_NMODE, 4, cfg.geti("noise_mode", 0));
       chk(IDM_DUTYP1, mask & 1); chk(IDM_DUTYP2, mask & 2); chk(IDM_DUTYMMC5, cfg.geti("duty_mmc5", 0)); chk(IDM_DUTYEXCH, cfg.geti("duty_exchange", 0)); }
     chk(IDM_BY_SPR, cfg.geti("by_spr", 0)); chk(IDM_BY_L8, cfg.geti("by_l8", 0)); chk(IDM_SWEEP, cfg.geti("sweep", 1)); chk(IDM_BGPAUSE, cfg.geti("bg_pause", 1)); chk(IDM_OPPOSITES, input::allowOpposites); chk(IDM_INTSCALE, cfg.geti("int_scale", 0)); chk(IDM_BILINEAR, cfg.geti("bilinear", 0)); chk(IDM_SHOWFPS, fpsShow); chk(IDM_FDSPATCH, cfg.geti("fds_patch", 1)); chk(IDM_W2SBFLAC, cfg.geti("w2s_flac", 1)); chk(IDM_TPLEVEL, cfg.geti("tp_level", 1)); chk(IDM_TPEACH, cfg.geti("tp_each", 1)); chk(IDM_TPOWN, cfg.geti("tp_own", 0)); chk(IDM_GIF, gif.open); chk(IDM_FULLSCREEN, fullscreen);
     // FDS submenu is rebuilt each time
@@ -463,6 +470,9 @@ static void doCommand(int id) {
     if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3 || id == IDM_OUTPUT + 4) { outSel = id - IDM_OUTPUT; synth::panic(); midiOpen(); applyOptions(); if (outSel == 4) setStatus(hmo ? L"MarioNES MIDI: the APU plays through the Windows default MIDI synth." : L"MarioNES MIDI: could not open the Windows MIDI synth."); return; }
     if (id >= IDM_DUTYPRE && id < IDM_DUTYPRE + NDUTYPRE) { cfg.set("duty_map", DUTYPRE[id - IDM_DUTYPRE].map); applyOptions(); return; }
     if (id >= IDM_DUTYMAP && id < IDM_DUTYMAP + 16) { int k = id - IDM_DUTYMAP, sh = (k / 4) * 2; cfg.set("duty_map", (cfg.geti("duty_map", dmap(0, 1, 2, 3)) & ~(3 << sh)) | (k % 4) << sh); applyOptions(); return; }
+    if (id >= IDM_TRIWAVE && id < IDM_TRIWAVE + 8) { cfg.set("tri_wave", id - IDM_TRIWAVE); applyOptions(); return; }
+    if (id >= IDM_NDUTY && id < IDM_NDUTY + 4) { cfg.set("noise_duty", id - IDM_NDUTY); applyOptions(); return; }
+    if (id >= IDM_NMODE && id < IDM_NMODE + 4) { cfg.set("noise_mode", id - IDM_NMODE); applyOptions(); return; }
     if (id >= IDM_EPSM && id < IDM_EPSM + 3) { cfg.set("epsm", id - IDM_EPSM); applyOptions(); return; }
     if (id >= IDM_EPSMVOL && id < IDM_EPSMVOL + 2) { cfg.set("epsm_vol", id - IDM_EPSMVOL + 1); applyOptions(); return; }
     if (id >= IDM_TASRAM && id < IDM_TASRAM + 3) { cfg.set("tas_ram", id - IDM_TASRAM); applyOptions(); return; }
@@ -513,7 +523,7 @@ static void doCommand(int id) {
         case IDM_DUTYP1: case IDM_DUTYP2: cfg.set("duty_mask", cfg.geti("duty_mask", 3) ^ (id == IDM_DUTYP1 ? 1 : 2)); applyOptions(); break;
         case IDM_DUTYEXCH: cfg.set("duty_exchange", cfg.geti("duty_exchange", 0) ? 0 : 1); applyOptions(); break;
         case IDM_DUTYMMC5: cfg.set("duty_mmc5", cfg.geti("duty_mmc5", 0) ? 0 : 1); applyOptions(); break;
-        case IDM_DUTYRESET: cfg.set("duty_map", dmap(0, 1, 2, 3)); cfg.set("duty_mask", 3); cfg.set("duty_exchange", 0); cfg.set("duty_mmc5", 0); applyOptions(); break;
+        case IDM_DUTYRESET: cfg.set("duty_map", dmap(0, 1, 2, 3)); cfg.set("duty_mask", 3); cfg.set("duty_exchange", 0); cfg.set("duty_mmc5", 0); cfg.set("tri_wave", 0); cfg.set("noise_duty", 2); cfg.set("noise_mode", 0); applyOptions(); break;
         case IDM_BY_SPR: cfg.set("by_spr", cfg.geti("by_spr", 0) ? 0 : 1); applyOptions(); break;
         case IDM_BY_L8: cfg.set("by_l8", cfg.geti("by_l8", 0) ? 0 : 1); applyOptions(); break;
         case IDM_SWEEP: cfg.set("sweep", cfg.geti("sweep", 1) ? 0 : 1); applyOptions(); break;
