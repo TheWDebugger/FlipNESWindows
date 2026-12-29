@@ -18,6 +18,13 @@ You need a Windows toolchain. Pick one:
 Run `FlipNES.exe`, drop a `.nes`, `.fds` or `.zip` on the window (or File > Open). Settings, states, battery saves, cheats and captures live in
 `%APPDATA%\FlipNES` (create an empty `portable.txt` next to the exe to keep everything beside it instead).
 
+## Custom instruments and MIDI music
+
+**Audio > Load instrument** (or drop the file on the window) plays the APU's notes through your own sound: `.sf2`, `.sf3`, `.sfo`, `.sfz`, or a single `.wav`, `.aif`/`.aiff`, `.flac`, `.mp3`, `.ogg` (looped, treated as middle C).
+**Audio > Play MIDI file as music** loops a `.mid`, `.midi`, `.rmi` or `.kar` through the loaded instrument. To hear only the music, set Audio > Output > Off.
+SFZ support covers the common opcodes (key/velocity ranges, tuning, volume, pan, loops, amplitude envelope); samples are mixed to mono and filters/LFOs are ignored.
+Decoders in `src/third_party`: TinySoundFont (MIT), stb_vorbis and dr_libs (public domain or MIT).
+
 ## What is ported
 
 | Area | Status |
