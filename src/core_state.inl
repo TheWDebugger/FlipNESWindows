@@ -100,6 +100,11 @@ double cps = 40.58;
 int outMode = 0; bool crushOn = false, swOn = true;
 static float obuf[4096]; static int oi = 0;
 static int dov[4] = {-1, -1, -1, -1};
+// 2A03 Sound Experiments. dutyMap[d] is the duty that is stored when the game writes duty d to $4000/$4004.
+// {0,2,1,3} is the "swap duty cycles" option of FCEUX and MesenCE (25% <-> 50%).
+unsigned char dutyMap[4] = {0, 1, 2, 3};
+int dutyMask = 3;                                // bit 0: map pulse 1, bit 1: map pulse 2
+bool dutyExchange = false, dutyMmc5 = false;     // pulses trade duties; also map the MMC5 pulses
 
 // PPU
 double pdot = 0; int vSetD = 0, vClrD = 0, nSet = 0, nOc = 0, sfD = 0;

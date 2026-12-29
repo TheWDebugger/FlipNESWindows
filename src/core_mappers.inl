@@ -198,7 +198,7 @@ static void m5Wr(int a, int d) {
     if (a >= 0x5c00) { if (m5xm == 2) m5ex[a - 0x5c00] = (u8)d; else if (m5xm < 2) m5ex[a - 0x5c00] = (u8)(m5in ? d : 0); return; }
     if (a < 0x5008) {
         M5A& c = m5a[a >> 2 & 1]; int rr = a & 3;
-        if (rr == 0) { c.duty = d >> 6; c.halt = d >> 5 & 1; c.cst = d >> 4 & 1; c.vol = d & 15; }
+        if (rr == 0) { c.duty = dutyMmc5 ? dutyMap[d >> 6] : d >> 6; c.halt = d >> 5 & 1; c.cst = d >> 4 & 1; c.vol = d & 15; }
         else if (rr == 2) c.tp = (c.tp & 0x700) | d;
         else if (rr == 3) { c.tp = (c.tp & 255) | (d & 7) << 8; if (c.en) c.len = LEN[d >> 3]; c.estart = 1; c.seq = 0; }
         return;

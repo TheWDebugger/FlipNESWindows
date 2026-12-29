@@ -33,7 +33,7 @@ static void apuW(int a, int d) {
         return;
     }
     Chan& c = *ch[i];
-    if (r == 0) { if (i == 2) { c.ctrl = d >> 7; c.halt = c.ctrl; c.lr = d & 127; } else { c.halt = d >> 5 & 1; c.cst = d >> 4 & 1; c.vol = d & 15; if (i < 2) c.duty = d >> 6; } }
+    if (r == 0) { if (i == 2) { c.ctrl = d >> 7; c.halt = c.ctrl; c.lr = d & 127; } else { c.halt = d >> 5 & 1; c.cst = d >> 4 & 1; c.vol = d & 15; if (i < 2) c.duty = (dutyMask >> i & 1) ? dutyMap[d >> 6] : d >> 6; } }
     else if (r == 1) { if (i < 2) { c.sw = d >> 7; c.sp = d >> 4 & 7; c.sn = d >> 3 & 1; c.ss = d & 7; c.sr = 1; } }
     else if (r == 2) { if (i == 3) { c.mode = d >> 7; c.pi = d & 15; c.per = NP_[c.pi]; } else c.tp = (c.tp & 0x700) | d; }
     else { if (i != 3) c.tp = (c.tp & 255) | (d & 7) << 8; if (c.en) c.len = LEN[d >> 3]; c.estart = 1; if (i == 2) c.lrel = 1; if (i < 2) c.seq = 0; c.trig = 1; }
@@ -51,7 +51,7 @@ static void dstep() {
     if (!D.sil) { if (D.shift & 1) { if (D.out < 126) D.out += 2; } else if (D.out > 1) D.out -= 2; D.shift >>= 1; }
     if (--D.bits == 0) { D.bits = 8; if (D.buf >= 0) { D.shift = D.buf; D.buf = -1; D.sil = 0; } else D.sil = 1; }
 }
-static int effD(Chan& c) { return dov[c.i] < 0 ? c.duty : dov[c.i]; }
+static int effD(Chan& c) { return dov[c.i] >= 0 ? dov[c.i] : (dutyExchange && c.i < 2) ? P[c.i ^ 1].duty : c.duty; }
 static int pv(Chan& c) { return (c.len && (DUTY[effD(c)] >> (7 - c.seq) & 1) && c.tp >= 8 && swT(c) <= 0x7ff) ? (c.cst ? c.vol : c.env) : 0; }
 static double eLastV = 0;
 static void atick() {
