@@ -150,6 +150,7 @@ bool movieParseBK2(const std::string& log, const std::string& hdr, Movie& m, std
 bool movieParseRaw(const uint8_t* d, size_t n, bool two, Movie& m, std::string& err);
 bool movieStart(const Movie& m, std::string& err);
 void movieStop(bool quiet);
+void movieFrameAt(const Movie* m, int pos, double offset);   // drive one frame from a movie the caller owns
 bool movieActive();
 extern double tasOffset;                               // input offset in frames (fractions allowed)
 extern int tasRamMode;                                 // 0 all $00, 1 FCEUX pattern, 2 all $FF

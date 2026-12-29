@@ -164,7 +164,7 @@ static Ep* ep = nullptr;
 int epMode = 0; static int epHdr = 0, epSeen = 0; int epOn = 0; static double epR = EP_FS / 1789773; double epVol = 1; static double epAc = 0, epM = 0; static int epN = 0; static double eLast = 0;
 
 // movies
-struct Tas { Movie m; int pos, cur, cur2; bool on; std::string shown; int hi; double hAt; int armed; int ci, pcmd; bool live2; };
+struct Tas { Movie m; int pos, cur, cur2; bool on; std::string shown; int hi; double hAt; int armed; int ci, pcmd; bool live2; const Movie* ext; };   // ext: a movie owned by the caller (FrameForge), else m
 static Tas* tas = nullptr; double tasOffset = -2.5; int tasRamMode = 0; static std::string tasLast;
 static int latch2_dummy;
 

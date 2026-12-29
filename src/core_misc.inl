@@ -241,8 +241,18 @@ bool movieStart(const Movie& m, std::string& err) {
 void movieStop(bool quiet) { if (tas && tas->on && !quiet) tasLast = "Movie stopped. You have control."; delete tas; tas = nullptr; }
 bool movieActive() { return tas && tas->on; }
 std::string movieStatus() { return tasLast; }
+// One frame of a movie that the caller owns and may edit (FrameForge), with exactly the timing of normal playback. Call before runFrame().
+// pos is the number of frames run since power-on; it may jump, for example after loading a save state.
+void movieFrameAt(const Movie* m, int pos, double offset) {
+    bool jumped = !tas || tas->pos != pos;
+    if (!tas) { tas = new Tas(); tas->on = true; }
+    tas->ext = m; tasOffset = offset;
+    if (jumped) {   // the last row already entered, so that its reset is not run twice
+        double tt = pos - 1 - offset; int i = (int)std::floor(tt + 1e-9); tas->ci = pos ? i + (tt - i > 1e-6 ? 1 : 0) : -1; tas->pos = pos; tas->pcmd = 0; tas->hi = -1; tas->cur = tas->cur2 = 0;
+    }
+}
 static void tasEnter(int i, bool late) {
-    Movie& m = tas->m;
+    const Movie& m = tas->ext ? *tas->ext : tas->m;
     if (i < 0 || i >= m.n) { tas->cur = tas->cur2 = 0; return; }
     if (i != tas->ci) { tas->ci = i; int c = m.cmd[i]; if (c) { if (late) tas->pcmd = c; else if (c & 2) { reset_(!hasBattery); tasRam(); } else if (c & 1) softResetKeepMovie(); } }
     tas->cur = m.p1[i]; tas->cur2 = m.p2[i];
@@ -251,7 +261,8 @@ static void tasHalf() { int h = tas->hi; tas->hi = -1; if (h >= 0) tasEnter(h, t
 static void tasTick() {
     if (!tas || !tas->on) return;
     if (tas->pcmd) { int c = tas->pcmd; tas->pcmd = 0; if (c & 2) { reset_(!hasBattery); tasRam(); } else if (c & 1) softResetKeepMovie(); }
-    Movie& m = tas->m; double off = tasOffset, tt = tas->pos++ - off; int i = (int)std::floor(tt + 1e-9); double fr = tt - i;
+    const Movie& m = tas->ext ? *tas->ext : tas->m; double off = tasOffset, tt = tas->pos++ - off; int i = (int)std::floor(tt + 1e-9); double fr = tt - i;
+    if (i >= m.n && tas->ext) { tas->cur = tas->cur2 = 0; tas->hi = -1; return; }
     if (i >= m.n) { tas->cur = tas->cur2 = 0; tas->on = false; tasLast = "Movie finished after " + std::to_string(m.n) + " frames. You have control again."; msg(tasLast); return; }
     tasEnter(i, false); tas->hi = -1;
     if (fr > 1e-6) { double at = 241 * 341 + (1 - fr) * SL * 341; bool wrap = at >= SL * 341; tas->hi = i + 1; tas->hAt = wrap ? at - SL * 341 : at; tas->armed = wrap ? 0 : 1; }

@@ -56,7 +56,9 @@ bool load(const std::vector<uint8_t>& d, const std::string& ext, nes::Movie& m, 
     return nes::movieParseText(t, ext == ".fm3" ? "FM3" : "FM2", m, err);
 }
 
-std::vector<uint8_t> save(const nes::Movie& m, const std::string& ext) {
+std::vector<uint8_t> save(const nes::Movie& m, const std::string& ext, bool native) {
+    // files tagged "FrameForge" load with no input offset; an imported movie that needs one must not get the tag
+    const std::string author = native ? "FlipNES FrameForge" : "FlipNES";
     std::ostringstream o; int pal = m.pal == 1;
     if (ext == ".fliptas") {
         o << "FLIPTAS 1\nrom " << m.rom << "\npal " << pal << "\n# frames command(1=reset 2=power) player1 player2\n";
@@ -65,7 +67,7 @@ std::vector<uint8_t> save(const nes::Movie& m, const std::string& ext) {
         return bytes(o.str());
     }
     if (ext == ".fm2" || ext == ".fm3") {
-        o << "version 3\nemuVersion 22020\nrerecordCount 0\npalFlag " << pal << "\nromFilename " << m.rom << "\nguid 00000000-0000-0000-0000-000000000000\nfourscore 0\nport0 1\nport1 1\nport2 0\ncomment author FlipNES FrameForge\n";
+        o << "version 3\nemuVersion 22020\nrerecordCount 0\npalFlag " << pal << "\nromFilename " << m.rom << "\nguid 00000000-0000-0000-0000-000000000000\nfourscore 0\nport0 1\nport1 1\nport2 0\ncomment author " << author << "\n";
         for (int i = 0; i < m.n; i++) o << '|' << (int)m.cmd[i] << '|' << pad(m.p1[i]) << '|' << pad(m.p2[i]) << "||\n";
         return bytes(o.str());
     }
@@ -78,7 +80,7 @@ std::vector<uint8_t> save(const nes::Movie& m, const std::string& ext) {
             for (int v : {m.p1[i], m.p2[i]}) { for (int b = 0; b < 8; b++) o << (v & BKBIT[b] ? "UDLRSsBA"[b] : '.'); o << '|'; } o << '\n'; }
         o << "[/Input]\n";
         if (ext == ".txt") return bytes(o.str());
-        std::string hdr = "MovieVersion BizHawk v2.0.0\nAuthor FlipNES FrameForge\nPlatform NES\nCore NesHawk\nGameName " + m.rom + "\nPAL " + (pal ? "1" : "0") + "\nrerecordCount 0\n";
+        std::string hdr = "MovieVersion BizHawk v2.0.0\nAuthor " + author + "\nPlatform NES\nCore NesHawk\nGameName " + m.rom + "\nPAL " + (pal ? "1" : "0") + "\nrerecordCount 0\n";
         return zipStore({{"Header.txt", hdr}, {"Input Log.txt", o.str()}, {"Comments.txt", ""}, {"Subtitles.txt", ""}});
     }
     return {};
