@@ -27,8 +27,9 @@ Decoders in `src/third_party`: TinySoundFont (MIT), stb_vorbis and dr_libs (publ
 
 ## 2A03 Sound Experiments
 
-**2A03 Sound Experiments** (menu bar) remaps the pulse duty cycles. *Swap duty cycles: 25% / 50%* behaves like the option in FCEUX and MesenCE: it acts on writes to `$4000`/`$4004` (so it takes effect at the game's next write) and leaves MMC5 alone.
+**Audio > 2A03 Sound Experiments** remaps the pulse duty cycles. *Swap duty cycles: 25% / 50%* behaves like the option in FCEUX and MesenCE: it acts on writes to `$4000`/`$4004` (so it takes effect at the game's next write) and leaves MMC5 alone.
 There are more preset swaps, a custom mapping for each of the four duties, per-pulse switches, an MMC5 switch and a pulse 1 / pulse 2 duty exchange. All are off by default and are remembered.
+The triangle and noise channels have no duty setting on real hardware. The experiments here play the triangle as a pulse or a skewed triangle, change how often the noise output is high, and force or swap the long/short noise mode.
 
 ## FrameForge (TAS maker)
 
