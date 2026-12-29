@@ -104,6 +104,9 @@ static int dov[4] = {-1, -1, -1, -1};
 // {0,2,1,3} is the "swap duty cycles" option of FCEUX and MesenCE (25% <-> 50%).
 unsigned char dutyMap[4] = {0, 1, 2, 3};
 int dutyMask = 3;                                // bit 0: map pulse 1, bit 1: map pulse 2
+int triDuty = -1, triFall = 16;                  // triangle as a pulse (0..3, -1 off); falling steps out of 32 (16 = normal)
+int noiseDuty = 2, noiseForce = -1;              // share of time the noise is high (0..3); forced mode (0 long, 1 short)
+bool noiseSwap = false;                          // trade long and short noise, applied on $400E writes
 bool dutyExchange = false, dutyMmc5 = false;     // pulses trade duties; also map the MMC5 pulses
 
 // PPU

@@ -35,7 +35,7 @@ static void apuW(int a, int d) {
     Chan& c = *ch[i];
     if (r == 0) { if (i == 2) { c.ctrl = d >> 7; c.halt = c.ctrl; c.lr = d & 127; } else { c.halt = d >> 5 & 1; c.cst = d >> 4 & 1; c.vol = d & 15; if (i < 2) c.duty = (dutyMask >> i & 1) ? dutyMap[d >> 6] : d >> 6; } }
     else if (r == 1) { if (i < 2) { c.sw = d >> 7; c.sp = d >> 4 & 7; c.sn = d >> 3 & 1; c.ss = d & 7; c.sr = 1; } }
-    else if (r == 2) { if (i == 3) { c.mode = d >> 7; c.pi = d & 15; c.per = NP_[c.pi]; } else c.tp = (c.tp & 0x700) | d; }
+    else if (r == 2) { if (i == 3) { c.mode = (d >> 7) ^ (int)noiseSwap; c.pi = d & 15; c.per = NP_[c.pi]; } else c.tp = (c.tp & 0x700) | d; }
     else { if (i != 3) c.tp = (c.tp & 255) | (d & 7) << 8; if (c.en) c.len = LEN[d >> 3]; c.estart = 1; if (i == 2) c.lrel = 1; if (i < 2) c.seq = 0; c.trig = 1; }
 }
 static void qf() {
@@ -53,6 +53,8 @@ static void dstep() {
 }
 static int effD(Chan& c) { return dov[c.i] >= 0 ? dov[c.i] : (dutyExchange && c.i < 2) ? P[c.i ^ 1].duty : c.duty; }
 static int pv(Chan& c) { return (c.len && (DUTY[effD(c)] >> (7 - c.seq) & 1) && c.tp >= 8 && swT(c) <= 0x7ff) ? (c.cst ? c.vol : c.env) : 0; }
+// 50% is the real 2A03 (bit 0 clear). The other settings combine neighbouring shift register bits.
+static bool noiseHigh(int sh) { return noiseDuty == 0 ? !(sh & 7) : noiseDuty == 1 ? !(sh & 3) : noiseDuty == 3 ? (sh & 3) != 3 : !(sh & 1); }
 static double eLastV = 0;
 static void atick() {
     icN = nmi; icI = (irq || ((fIrq || fAck) && !fInh) || D.irq) ? 1 : 0; fAck = 0;
@@ -82,13 +84,13 @@ static void atick() {
     if (odd_) for (int i = 0; i < 2; i++) { Chan& c = P[i]; if (c.tm == 0) { c.tm = c.tp; c.seq = c.seq + 1 & 7; } else c.tm--; }
     if (mapper == 5) m5clk();
     if (T.tm == 0) { T.tm = T.tp; if (T.len > 0 && T.lin > 0) T.seq = T.seq + 1 & 31; } else T.tm--;
-    if (N.tm == 0) { N.tm = N.per; N.sh = N.sh >> 1 | ((N.sh & 1) ^ (N.sh >> ((dov[3] < 0 ? N.mode : dov[3]) ? 6 : 1) & 1)) << 14; } else N.tm--;
+    if (N.tm == 0) { N.tm = N.per; N.sh = N.sh >> 1 | ((N.sh & 1) ^ (N.sh >> ((noiseForce < 0 ? N.mode : noiseForce) ? 6 : 1) & 1)) << 14; } else N.tm--;
     if (!(cyc & 1)) { if (D.tm == 0) { D.tm = (D.rate >> 1) - 1; dstep(); } else D.tm--; }
     if (D.disAt && cyc >= D.disAt) { D.disAt = 0; D.dsb = 1; if (!dmaOn) D.cl = 0; }
     if (dmcDly > 0) dmcDly--; if (!dmcDly && !dmcReq && D.buf < 0 && D.cl > 0 && !D.dsb) dmcReq = 1;
     int pp = pv(P[0]) + pv(P[1]) + (mapper == 5 ? m5v() : 0);
-    int tn = dov[2] >= 0 ? ((T.len > 0 && T.lin > 0 && T.tp >= 2 && (DUTY[dov[2]] >> (7 - (T.seq >> 2)) & 1)) ? 15 : 0) : T.tp < 2 ? 7 : (T.seq < 16 ? 15 - T.seq : T.seq - 16);
-    int nzv = (N.len && !(N.sh & 1)) ? (N.cst ? N.vol : N.env) : 0;
+    int tn = triDuty >= 0 ? ((T.len > 0 && T.lin > 0 && T.tp >= 2 && (DUTY[triDuty] >> (7 - (T.seq >> 2)) & 1)) ? 15 : 0) : T.tp < 2 ? 7 : (T.seq < triFall ? 15 - T.seq * 16 / triFall : (T.seq - triFall) * 16 / (32 - triFall));
+    int nzv = (N.len && noiseHigh(N.sh)) ? (N.cst ? N.vol : N.env) : 0;
     double x = tn / 8227.0 + nzv / 12241.0 + D.out / 22638.0 + (mapper == 5 ? m5pcm / 22638.0 : 0);
     sm += (pp ? 95.88 / (8128.0 / pp + 100) : 0) + (x != 0 ? 159.79 / (1 / x + 100) : 0); smF += fsa.fo; sn++; if (mapper == 186) sbSmT += sbOut; if (gm) gSmT += gAo;
     if (++ph >= cps) {
@@ -322,10 +324,10 @@ static void apuFrame() {
     if (outMode != 3) mmLast = -1;
     if (outMode == 0) { for (auto* c : ch) c->trig = 0; return; }
     if (outMode == 3) { apuFrameMM(); return; }
-    for (int i = 0; i < 3; i++) { Chan& c = *ch[i]; int d = i < 2 ? effD(c) : dov[2], p_ = d < 0 ? 38 : MIDIPG[d]; if (c.curD != d) { c.curD = d; send_(0xc0 | MCH[i], p_, 0); } }
+    for (int i = 0; i < 3; i++) { Chan& c = *ch[i]; int d = i < 2 ? effD(c) : triDuty, p_ = d < 0 ? 38 : MIDIPG[d]; if (c.curD != d) { c.curD = d; send_(0xc0 | MCH[i], p_, 0); } }
     for (int i = 0; i < 4; i++) {
         Chan& c = *ch[i]; if (!c.trig) continue; c.trig = 0; Tgt t_ = tgtOf(i);
-        if (i == 3) { int sh_ = dov[3] < 0 ? c.mode : dov[3]; if (t_.act) send_(0x99, sh_ ? (c.per >= 762 ? 41 : c.per >= 128 ? 40 : 46) : (c.per >= 762 ? 36 : c.per >= 128 ? 38 : 42), std::max(1, (int)jsRound(t_.v * 127 / 15.0))); }
+        if (i == 3) { int sh_ = noiseForce < 0 ? c.mode : noiseForce; if (t_.act) send_(0x99, sh_ ? (c.per >= 762 ? 41 : c.per >= 128 ? 40 : 46) : (c.per >= 762 ? 36 : c.per >= 128 ? 38 : 42), std::max(1, (int)jsRound(t_.v * 127 / 15.0))); }
         else { midiOff(i); if (t_.act) midiOn(i, t_); }
     }
     for (int i = 0; i < 3; i++) {

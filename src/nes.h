@@ -40,6 +40,7 @@ extern std::string romName, romId;
 extern int outMode;                  // 0 APU sound, 1 MIDI device, 2 off, 3 MarioNES MIDI
 extern bool crushOn, swOn;
 extern unsigned char dutyMap[4]; extern int dutyMask; extern bool dutyExchange, dutyMmc5;
+extern int triDuty, triFall, noiseDuty, noiseForce; extern bool noiseSwap;
 extern int epMode;                   // 0 auto, 1 always, 2 off
 extern double epVol;
 extern int epOn;
