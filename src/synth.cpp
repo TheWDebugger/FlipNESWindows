@@ -32,6 +32,7 @@ tsf *apu = nullptr, *music = nullptr;
 tml_message *song = nullptr, *cur = nullptr;
 double songMs = 0; int sampleRate = 48000; std::atomic<bool> held{false};
 int program[16] = {};
+bool noDrums = false;   // a soundfont without a drum bank (voice fonts etc.)
 
 std::string low(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 bool slurp(const fs::path& p, std::vector<char>& d) {
@@ -161,8 +162,18 @@ tsf* build(const std::vector<Ops>& regs, const fs::path& dir, bool loopWhole) {
 }
 
 void resetChannels(tsf* f) { for (int c = 0; c < 16; c++) tsf_channel_set_presetnumber(f, c, program[c], c == 9); }
+// Moves a note the preset has no sample for by whole octaves to the nearest one it can play.
+int fold(tsf* f, int c, int key) {
+    int i = tsf_channel_get_preset_index(f, c); if (i < 0 || i >= f->presetNum) return key;
+    const tsf_preset& p = f->presets[i];
+    auto covered = [&](int k) { for (int r = 0; r < p.regionNum; r++) if (k >= p.regions[r].lokey && k <= p.regions[r].hikey) return true; return false; };
+    if (covered(key)) return key;
+    for (int d = 12; d < 128; d += 12) { if (covered(key + d)) return key + d; if (covered(key - d)) return key - d; }
+    return key;
+}
 void apply(tsf* f, int status, int d1, int d2) {
     int c = status & 15;
+    if (c != 9 && ((status & 0xf0) == 0x90 || (status & 0xf0) == 0x80)) d1 = fold(f, c, d1);
     switch (status & 0xf0) {
         case 0x90: if (d2) { tsf_channel_note_on(f, c, d1, d2 / 127.f); break; } [[fallthrough]];
         case 0x80: tsf_channel_note_off(f, c, d1); break;
@@ -196,6 +207,7 @@ bool loadInstrument(const fs::path& p, int rate, std::string& err) {
     tsf_set_output(f, TSF_MONO, rate, -8.f); tsf_set_max_voices(f, 256);
     std::lock_guard<std::mutex> l(mu);
     tsf_close(music); music = nullptr; tsf_close(apu); apu = f; sampleRate = rate;
+    noDrums = (e == ".sf2" || e == ".sf3" || e == ".sfo") && tsf_get_presetindex(apu, 128, 0) < 0;
     resetChannels(apu); restartSong();
     return true;
 }
@@ -217,6 +229,7 @@ bool midi(int status, int d1, int d2) {
     std::lock_guard<std::mutex> l(mu);
     if ((status & 0xf0) == 0xc0) program[status & 15] = d1;
     if (!apu) return false;
+    if (noDrums && (status & 15) == 9 && (status & 0xf0) == 0x90) return true;   // no drum kit: stay quiet rather than sing the noise channel
     apply(apu, status, d1, d2); return true;
 }
 void panic() { std::lock_guard<std::mutex> l(mu); if (apu) for (int c = 0; c < 16; c++) tsf_channel_note_off_all(apu, c); }
