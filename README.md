@@ -27,7 +27,7 @@ Decoders in `src/third_party`: TinySoundFont (MIT), stb_vorbis and dr_libs (publ
 
 ## FrameForge (TAS maker)
 
-Load a game, then **Tools > Movie (TAS) playback > FrameForge**. Click a cell to toggle a button, double-click a frame number to jump to it.
+Load a game, then **Tools > Movie (TAS) playback > FrameForge**. Click a cell to toggle a button, drag to draw inputs (start on a pressed cell to erase; drag past the bottom to make the movie longer), use **Add frames...** to append blank frames, double-click a frame number to jump to it.
 `\` plays and pauses, `[` and `]` step one frame. Untick **Movie is Read-Only** to record the buttons you hold. The layout follows the FCEUX TAS Editor; markers are saved in `.fliptas` only, bookmarks and history last until you close the window.
 Opens and saves `.fliptas`, `.fm2`, `.fm3`, `.bk2`, `.tasproj`, `.r08` and BizHawk input logs (`.txt`); `.tasproject` is read too.
 Only inputs are stored (no TAS Editor or TAStudio markers, branches or greenzone). `.r08` cannot hold resets.
