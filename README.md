@@ -31,6 +31,11 @@ Decoders in `src/third_party`: TinySoundFont (MIT), stb_vorbis and dr_libs (publ
 There are more preset swaps, a custom mapping for each of the four duties, per-pulse switches, an MMC5 switch and a pulse 1 / pulse 2 duty exchange. All are off by default and are remembered.
 The triangle and noise channels have no duty setting on real hardware. The experiments here play the triangle as a pulse or a skewed triangle, change how often the noise output is high, and force or swap the long/short noise mode.
 
+## Lua scripts
+
+**Lua > Run script...** runs FCEUX-style and Mesen-style scripts (Lua 5.4). Supported: CPU memory read/write, registers, joypads, frame loop and frame callbacks, basic drawing and text, in-memory savestates, pause and reset.
+Not supported yet: memory read/write/execute callbacks, PPU/OAM/ROM access, `gui.gdoverlay`, savestate files, script windows. Lua 5.1 features removed in 5.4 (such as `setfenv`) do not work. Only run scripts you trust: they can read and write files.
+
 ## FrameForge (TAS maker)
 
 Load a game, then **Tools > Movie (TAS) playback > FrameForge**. Click a cell to toggle a button, drag to draw inputs (start on a pressed cell to erase; drag past the bottom to make the movie longer), use **Add frames...** to append blank frames, double-click a frame number to jump to it.
