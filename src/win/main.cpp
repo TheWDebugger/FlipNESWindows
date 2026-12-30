@@ -6,6 +6,7 @@
 #define _UNICODE
 #endif
 #define NOMINMAX
+#include "../lua_host.h"
 #include "../synth.h"
 #include "app.h"
 #include "forge.h"
@@ -35,7 +36,7 @@ enum {
     IDM_CHEATS, IDM_HEX, IDM_ASM, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
     IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742, IDM_INSTLOAD = 900, IDM_INSTOFF, IDM_SONGLOAD, IDM_SONGOFF, IDM_FORGE,
-    IDM_DUTYPRE = 800, IDM_DUTYMAP = 820, IDM_DUTYP1 = 840, IDM_DUTYP2, IDM_DUTYEXCH, IDM_DUTYMMC5, IDM_DUTYRESET, IDM_TRIWAVE = 850, IDM_NDUTY = 860, IDM_NMODE = 870,
+    IDM_DUTYPRE = 800, IDM_DUTYMAP = 820, IDM_DUTYP1 = 840, IDM_DUTYP2, IDM_DUTYEXCH, IDM_DUTYMMC5, IDM_DUTYRESET, IDM_TRIWAVE = 850, IDM_NDUTY = 860, IDM_NMODE = 870, IDM_LUARUN = 880, IDM_LUASTOP,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -327,6 +328,7 @@ static void buildMenu() {
     { HMENU nd2 = sub(x, L"&Noise duty"); const wchar_t* nn[4] = {L"12.5%", L"25%", L"50% (normal)", L"75%"}; for (int k = 0; k < 4; k++) add(nd2, IDM_NDUTY + k, nn[k]); }
     { HMENU nm = sub(x, L"N&oise mode"); const wchar_t* mn[4] = {L"As the game sets it", L"Always long", L"Always short (metallic)", L"Swap long and short"}; for (int k = 0; k < 4; k++) add(nm, IDM_NMODE + k, mn[k]); }
     sep(x); add(x, IDM_DUTYRESET, L"&Reset all experiments");
+    HMENU lu = sub(hMenu, L"&Lua"); add(lu, IDM_LUARUN, L"&Run script..."); add(lu, IDM_LUASTOP, L"&Stop script");
     HMENU i = sub(hMenu, L"&Input"); add(i, IDM_CONTROLS, L"&Configure controllers..."); sep(i); add(i, IDM_OPPOSITES, L"Allow &opposite D-pad directions (Left+Right, Up+Down)");
     HMENU t = sub(hMenu, L"&Tools"); add(t, IDM_CHEATS, L"&Cheats...\tCtrl+K"); add(t, IDM_HEX, L"&Memory viewer / ROM hex editor...\tCtrl+H"); add(t, IDM_PPU, L"&PPU viewer...\tCtrl+T"); add(t, IDM_TILES, L"Tile &editor...\tCtrl+E"); add(t, IDM_ASM, L"&Assembler (6502)...\tCtrl+Shift+A"); sep(t);
     HMENU mv = sub(t, L"&Movie (TAS) playback"); add(mv, IDM_FORGE, L"FrameForge (TAS maker)..."); add(mv, IDM_MOVIE_PLAY, L"Play movie from power-on..."); add(mv, IDM_MOVIE_STOP, L"Stop movie"); add(mv, IDM_MOVIE_OFFSET, L"Input offset in frames..."); sep(mv); HMENU tr = sub(mv, L"Power-on RAM"); add(tr, IDM_TASRAM + 0, L"All $00"); add(tr, IDM_TASRAM + 1, L"FCEUX pattern"); add(tr, IDM_TASRAM + 2, L"All $FF");
@@ -470,6 +472,12 @@ static void doCommand(int id) {
     if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3 || id == IDM_OUTPUT + 4) { outSel = id - IDM_OUTPUT; synth::panic(); midiOpen(); applyOptions(); if (outSel == 4) setStatus(hmo ? L"MarioNES MIDI: the APU plays through the Windows default MIDI synth." : L"MarioNES MIDI: could not open the Windows MIDI synth."); return; }
     if (id >= IDM_DUTYPRE && id < IDM_DUTYPRE + NDUTYPRE) { cfg.set("duty_map", DUTYPRE[id - IDM_DUTYPRE].map); applyOptions(); return; }
     if (id >= IDM_DUTYMAP && id < IDM_DUTYMAP + 16) { int k = id - IDM_DUTYMAP, sh = (k / 4) * 2; cfg.set("duty_map", (cfg.geti("duty_map", dmap(0, 1, 2, 3)) & ~(3 << sh)) | (k % 4) << sh); applyOptions(); return; }
+    if (id == IDM_LUASTOP) { luah::stop(); setStatus(L"Lua script stopped."); return; }
+    if (id == IDM_LUARUN) { std::wstring lp; std::vector<uint8_t> d;
+        if (pickFile(false, L"Lua script (*.lua)\0*.lua\0", L"lua", lp) && readFile(lp, d)) {
+            bool ok = luah::load(std::string(d.begin(), d.end()), "script"); std::string lm = luah::message();
+            setStatus(ok ? std::wstring(L"Lua script loaded.") : std::wstring(lm.begin(), lm.end())); }
+        return; }
     if (id >= IDM_TRIWAVE && id < IDM_TRIWAVE + 8) { cfg.set("tri_wave", id - IDM_TRIWAVE); applyOptions(); return; }
     if (id >= IDM_NDUTY && id < IDM_NDUTY + 4) { cfg.set("noise_duty", id - IDM_NDUTY); applyOptions(); return; }
     if (id >= IDM_NMODE && id < IDM_NMODE + 4) { cfg.set("noise_mode", id - IDM_NMODE); applyOptions(); return; }
@@ -631,7 +639,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
                 if (rew) { nes::keys = nes::keys2 = 0; rewinder::step(REWIND_STEP); wchar_t rb[48]; _snwprintf(rb, 48, L"REWIND  %.1f s", rewinder::seconds()); setPart(3, rb); }
                 liveKbOK = kbOK && !rew;
                 if (!rew) { rewinder::capture(); nes::keys = input::poll(0, kbOK); nes::keys2 = input::poll(1, kbOK); }
-                nes::runFrame(); acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
+                luah::beforeFrame(); nes::runFrame(); luah::afterFrame(); { std::string lm = luah::message(); if (!lm.empty()) setStatus(std::wstring(lm.begin(), lm.end())); } acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
             }
             if (acc > nes::FT * 3) acc = 0;
             if (ran) { renderFrame(); present(); }
