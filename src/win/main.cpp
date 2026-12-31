@@ -7,6 +7,7 @@
 #endif
 #define NOMINMAX
 #include "../lua_host.h"
+#include "luawin.h"
 #include "../synth.h"
 #include "app.h"
 #include "forge.h"
@@ -36,7 +37,7 @@ enum {
     IDM_CHEATS, IDM_HEX, IDM_ASM, IDM_PPU, IDM_CONTROLS, IDM_MOVIE_PLAY, IDM_MOVIE_STOP, IDM_MOVIE_OFFSET, IDM_ABOUT, IDM_KEYS, IDM_OPENFOLDER, IDM_OPPOSITES, IDM_TILES, IDM_SBBIOS, IDM_SBREWIND, IDM_SBNEXT, IDM_SBPREV, IDM_W2SB, IDM_W2SBFLAC, IDM_W2SBSPLIT, IDM_TPREP, IDM_TPLEVEL, IDM_TPEACH, IDM_TPOWN, IDM_TPGAP, IDM_TPPAGES, IDM_ANIMCONV, IDM_ANIMRESTART, IDM_ANIMINFO, IDM_ANIMPAL,
     IDM_RECENT = 200, IDM_SAVESLOT = 220, IDM_LOADSLOT = 240, IDM_SELSLOT = 260, IDM_SCALE = 280, IDM_ASPECT = 290, IDM_OVERSCAN = 295, IDM_FILTER = 300, IDM_PAL = 330,
     IDM_SPEED = 400, IDM_VOL = 410, IDM_LAT = 420, IDM_OUTPUT = 430, IDM_MIDI = 440, IDM_EPSM = 460, IDM_EPSMVOL = 465, IDM_TASRAM = 470, IDM_FDSSIDE = 480, IDM_GIFSKIP = 500, IDM_REWIND = 510, IDM_SBVOL = 520, IDM_ANIMVOL = 560, IDM_W2SBCH = 540, IDM_TPMODE = 545, IDM_TPCH = 550, IDM_VSCOIN = 700, IDM_VSDIP = 710, IDM_VSPPU = 720, IDM_VSPADS = 740, IDM_VSSS = 741, IDM_VSREG = 742, IDM_INSTLOAD = 900, IDM_INSTOFF, IDM_SONGLOAD, IDM_SONGOFF, IDM_FORGE,
-    IDM_DUTYPRE = 800, IDM_DUTYMAP = 820, IDM_DUTYP1 = 840, IDM_DUTYP2, IDM_DUTYEXCH, IDM_DUTYMMC5, IDM_DUTYRESET, IDM_TRIWAVE = 850, IDM_NDUTY = 860, IDM_NMODE = 870, IDM_LUARUN = 880, IDM_LUASTOP,
+    IDM_DUTYPRE = 800, IDM_DUTYMAP = 820, IDM_DUTYP1 = 840, IDM_DUTYP2, IDM_DUTYEXCH, IDM_DUTYMMC5, IDM_DUTYRESET, IDM_TRIWAVE = 850, IDM_NDUTY = 860, IDM_NMODE = 870, IDM_LUARUN = 880, IDM_LUASTOP, IDM_LUAWIN,
 };
 static const int SCALES = 6, NSLOTS = 10;
 static const int REWINDS[] = {0, 10, 30, 60, 120}; static const int REWIND_STEP = 2; static int rewSel = 2; static bool rewinding = false;   // rewind: history length in seconds, frames undone per displayed frame
@@ -98,6 +99,23 @@ static RECT destRect(const RECT& va, int cwPx, int chPx) {
     if (cfg.geti("int_scale", 0) && s >= 1) s = std::floor(s);
     int dw = std::max(1, (int)std::lround(w0 * s)), dh = std::max(1, (int)std::lround(h0 * s)); RECT d; d.left = va.left + (vw - dw) / 2; d.top = va.top + (vh - dh) / 2; d.right = d.left + dw; d.bottom = d.top + dh; return d;
 }
+static void feedLuaInput() {   // mouse (in NES pixels) and keys held, for input.get()
+    static const struct { int vk; const char* name; } K[] = { {VK_SHIFT, "shift"}, {VK_LSHIFT, "leftshift"}, {VK_RSHIFT, "rightshift"}, {VK_CONTROL, "control"}, {VK_MENU, "alt"},
+        {VK_SPACE, "space"}, {VK_OEM_COMMA, "comma"}, {VK_OEM_PERIOD, "period"}, {VK_UP, "up"}, {VK_DOWN, "down"}, {VK_LEFT, "left"}, {VK_RIGHT, "right"},
+        {VK_RETURN, "enter"}, {VK_TAB, "tab"}, {VK_ESCAPE, "escape"}, {VK_BACK, "backspace"}, {VK_INSERT, "insert"}, {VK_DELETE, "delete"}, {VK_HOME, "home"}, {VK_END, "end"}, {VK_PRIOR, "pageup"}, {VK_NEXT, "pagedown"} };
+    std::string keys; bool fg = GetForegroundWindow() == hMain, click = false; int x = -1, y = -1;
+    if (fg) {
+        for (int i = 0; i < 12; i++) if (GetAsyncKeyState(VK_F1 + i) & 0x8000) keys += "F" + std::to_string(i + 1) + " ";
+        for (int i = 0; i < 10; i++) if (GetAsyncKeyState(VK_NUMPAD0 + i) & 0x8000) keys += "numpad" + std::to_string(i) + " ";
+        for (auto& k : K) if (GetAsyncKeyState(k.vk) & 0x8000) { keys += k.name; keys += ' '; }
+        for (int c = '0'; c <= 'Z'; c++) if ((c <= '9' || c >= 'A') && (GetAsyncKeyState(c) & 0x8000)) { keys += (char)c; keys += ' '; }
+        int l, t, r, b; cropValues(l, t, r, b); RECT d = destRect(videoArea(), 256 - l - r, 240 - t - b); POINT p;
+        if (GetCursorPos(&p) && ScreenToClient(hMain, &p) && PtInRect(&d, p)) {
+            x = l + (p.x - d.left) * (256 - l - r) / (d.right - d.left); y = t + (p.y - d.top) * (240 - t - b) / (d.bottom - d.top);
+            click = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0; }
+    }
+    luah::setInput(x, y, click, keys);
+}
 static void drawFrame(HDC dc) {
     RECT va = videoArea(); HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
     if (!romActive() || vf.w == 0) {
@@ -148,7 +166,7 @@ static void quickState(bool save, int slot) {
     if (!romActive()) { setStatus(save ? L"Load a game before saving a state." : L"Load a game before loading a state."); return; }
     std::wstring p = statePath(slot);
     if (save) { auto d = nes::saveState(); if (writeFile(p, d.data(), d.size())) setStatus(L"State saved to slot " + std::to_wstring(slot) + L"."); else setStatus(L"Could not write the state file."); }
-    else { std::vector<uint8_t> d; if (!readFile(p, d)) { setStatus(L"Slot " + std::to_wstring(slot) + L" is empty."); return; } std::string e; if (nes::loadState(d.data(), d.size(), e)) { setStatus(L"State loaded from slot " + std::to_wstring(slot) + L"."); if (nes::paused) { nes::runFrame(); renderFrame(); InvalidateRect(hMain, nullptr, FALSE); audio::clear(); } } else setStatus(L"Slot " + std::to_wstring(slot) + L": " + W(e)); }
+    else { std::vector<uint8_t> d; if (!readFile(p, d)) { setStatus(L"Slot " + std::to_wstring(slot) + L" is empty."); return; } std::string e; if (nes::loadState(d.data(), d.size(), e)) { luah::event("stateload"), setStatus(L"State loaded from slot " + std::to_wstring(slot) + L"."); if (nes::paused) { nes::runFrame(); renderFrame(); InvalidateRect(hMain, nullptr, FALSE); audio::clear(); } } else setStatus(L"Slot " + std::to_wstring(slot) + L": " + W(e)); }
 }
 static bool pickFile(bool save, const wchar_t* filter, const wchar_t* defExt, std::wstring& out, const std::wstring& initialName = L"") {
     wchar_t path[MAX_PATH] = L""; wcsncpy(path, initialName.c_str(), MAX_PATH - 1); OPENFILENAMEW of = {sizeof of}; of.hwndOwner = hMain; of.lpstrFilter = filter; of.lpstrFile = path; of.nMaxFile = MAX_PATH; of.lpstrDefExt = defExt; of.Flags = save ? OFN_OVERWRITEPROMPT : (OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST);
@@ -328,7 +346,7 @@ static void buildMenu() {
     { HMENU nd2 = sub(x, L"&Noise duty"); const wchar_t* nn[4] = {L"12.5%", L"25%", L"50% (normal)", L"75%"}; for (int k = 0; k < 4; k++) add(nd2, IDM_NDUTY + k, nn[k]); }
     { HMENU nm = sub(x, L"N&oise mode"); const wchar_t* mn[4] = {L"As the game sets it", L"Always long", L"Always short (metallic)", L"Swap long and short"}; for (int k = 0; k < 4; k++) add(nm, IDM_NMODE + k, mn[k]); }
     sep(x); add(x, IDM_DUTYRESET, L"&Reset all experiments");
-    HMENU lu = sub(hMenu, L"&Lua"); add(lu, IDM_LUARUN, L"&Run script..."); add(lu, IDM_LUASTOP, L"&Stop script");
+    HMENU lu = sub(hMenu, L"&Lua"); add(lu, IDM_LUAWIN, L"Script &window..."); add(lu, IDM_LUARUN, L"&Run script..."); add(lu, IDM_LUASTOP, L"&Stop script");
     HMENU i = sub(hMenu, L"&Input"); add(i, IDM_CONTROLS, L"&Configure controllers..."); sep(i); add(i, IDM_OPPOSITES, L"Allow &opposite D-pad directions (Left+Right, Up+Down)");
     HMENU t = sub(hMenu, L"&Tools"); add(t, IDM_CHEATS, L"&Cheats...\tCtrl+K"); add(t, IDM_HEX, L"&Memory viewer / ROM hex editor...\tCtrl+H"); add(t, IDM_PPU, L"&PPU viewer...\tCtrl+T"); add(t, IDM_TILES, L"Tile &editor...\tCtrl+E"); add(t, IDM_ASM, L"&Assembler (6502)...\tCtrl+Shift+A"); sep(t);
     HMENU mv = sub(t, L"&Movie (TAS) playback"); add(mv, IDM_FORGE, L"FrameForge (TAS maker)..."); add(mv, IDM_MOVIE_PLAY, L"Play movie from power-on..."); add(mv, IDM_MOVIE_STOP, L"Stop movie"); add(mv, IDM_MOVIE_OFFSET, L"Input offset in frames..."); sep(mv); HMENU tr = sub(mv, L"Power-on RAM"); add(tr, IDM_TASRAM + 0, L"All $00"); add(tr, IDM_TASRAM + 1, L"FCEUX pattern"); add(tr, IDM_TASRAM + 2, L"All $FF");
@@ -472,6 +490,7 @@ static void doCommand(int id) {
     if (id == IDM_OUTPUT + 0 || id == IDM_OUTPUT + 2 || id == IDM_OUTPUT + 3 || id == IDM_OUTPUT + 4) { outSel = id - IDM_OUTPUT; synth::panic(); midiOpen(); applyOptions(); if (outSel == 4) setStatus(hmo ? L"MarioNES MIDI: the APU plays through the Windows default MIDI synth." : L"MarioNES MIDI: could not open the Windows MIDI synth."); return; }
     if (id >= IDM_DUTYPRE && id < IDM_DUTYPRE + NDUTYPRE) { cfg.set("duty_map", DUTYPRE[id - IDM_DUTYPRE].map); applyOptions(); return; }
     if (id >= IDM_DUTYMAP && id < IDM_DUTYMAP + 16) { int k = id - IDM_DUTYMAP, sh = (k / 4) * 2; cfg.set("duty_map", (cfg.geti("duty_map", dmap(0, 1, 2, 3)) & ~(3 << sh)) | (k % 4) << sh); applyOptions(); return; }
+    if (id == IDM_LUAWIN) { luawin::show(hMain); return; }
     if (id == IDM_LUASTOP) { luah::stop(); setStatus(L"Lua script stopped."); return; }
     if (id == IDM_LUARUN) { std::wstring lp; std::vector<uint8_t> d;
         if (pickFile(false, L"Lua script (*.lua)\0*.lua\0", L"lua", lp) && readFile(lp, d)) {
@@ -518,14 +537,14 @@ static void doCommand(int id) {
         case IDM_FDSFLIP: fdsFlip(); break;
         case IDM_FDSSAVE: if (nes::fdsIsActive() && pickFile(true, L"FDS disk image (*.fds)\0*.fds\0", L"fds", p, baseName(romPath, false) + L".fds")) { bool lost; auto d = nes::fdsSaveDisk(lost); if (writeFile(p, d.data(), d.size())) setStatus(lost ? L"Disk saved, but one side could not be read back and was kept as it was loaded." : L"Disk image saved."); else setStatus(L"Could not write the disk image."); } break;
         case IDM_STATE_SAVEFILE: if (romActive() && pickFile(true, L"FlipNES state (*.fns)\0*.fns\0", L"fns", p, safeName() + L".fns")) { auto d = nes::saveState(); setStatus(writeFile(p, d.data(), d.size()) ? L"State saved." : L"Could not write the file."); } break;
-        case IDM_STATE_LOADFILE: if (romActive() && pickFile(false, L"FlipNES state (*.fns)\0*.fns\0", L"fns", p)) { std::vector<uint8_t> d; std::string e; if (!readFile(p, d)) setStatus(L"Could not read the file."); else if (nes::loadState(d.data(), d.size(), e)) { setStatus(L"State loaded."); audio::clear(); } else setStatus(L"State not loaded: " + W(e)); } break;
+        case IDM_STATE_LOADFILE: if (romActive() && pickFile(false, L"FlipNES state (*.fns)\0*.fns\0", L"fns", p)) { std::vector<uint8_t> d; std::string e; if (!readFile(p, d)) setStatus(L"Could not read the file."); else if (nes::loadState(d.data(), d.size(), e)) { luah::event("stateload"), setStatus(L"State loaded."); audio::clear(); } else setStatus(L"State not loaded: " + W(e)); } break;
         case IDM_QSAVE: quickState(true, slotSel); break;
         case IDM_QLOAD: quickState(false, slotSel); break;
         case IDM_SHOT: screenshot(); break;
         case IDM_GIF: gifToggle(); break;
         case IDM_OPENFOLDER: ShellExecuteW(hMain, L"open", dataDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
         case IDM_PAUSE: if (romActive()) { nes::paused = !nes::paused; audio::clear(); updateTitle(); } break;
-        case IDM_SOFT: if (romActive()) { nes::softReset(); audio::clear(); setStatus(L"Reset."); } break;
+        case IDM_SOFT: if (romActive()) { nes::softReset(); luah::event("reset"); audio::clear(); setStatus(L"Reset."); } break;
         case IDM_HARD: if (romActive()) { saveBattery(); nes::hardReset(); loadBattery(); audio::clear(); setStatus(L"Power cycled."); } break;
         case IDM_REGION_NTSC: case IDM_REGION_PAL: nes::setRegion(id == IDM_REGION_PAL ? 1 : 0); cfg.set("region", nes::reg); setStatus(nes::reg ? L"PAL (50 Hz)." : L"NTSC (60 Hz)."); break;
         case IDM_DUTYP1: case IDM_DUTYP2: cfg.set("duty_mask", cfg.geti("duty_mask", 3) ^ (id == IDM_DUTYP1 ? 1 : 2)); applyOptions(); break;
@@ -584,7 +603,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             wchar_t p[MAX_PATH]; if (DragQueryFileW((HDROP)w, 0, p, MAX_PATH)) {
                 std::wstring e = extOf(p);
                 if (tas::isMovie(U8(e)) && e != L".txt") loadMovieData(p);
-                else if (e == L".fns") { std::vector<uint8_t> d; std::string er; if (readFile(p, d) && nes::loadState(d.data(), d.size(), er)) setStatus(L"State loaded."); else setStatus(L"State not loaded: " + W(er)); }
+                else if (e == L".fns") { std::vector<uint8_t> d; std::string er; if (readFile(p, d) && nes::loadState(d.data(), d.size(), er)) luah::event("stateload"), setStatus(L"State loaded."); else setStatus(L"State not loaded: " + W(er)); }
                 else if (e == L".pal") { std::vector<uint8_t> d; if (readFile(p, d) && d.size() >= 192) { uint32_t rgb[64]; for (int i = 0; i < 64; i++) rgb[i] = d[i * 3] << 16 | d[i * 3 + 1] << 8 | d[i * 3 + 2]; nes::setPaletteRGB(rgb); palId = "custom"; nes::repaintFromIndices(); repaintNow(); } }
                 else if ((e != L".wav" && synth::isInstrument(U8(e))) || synth::isSong(U8(e))) useSoundFile(p, true);
                 else openGame(p);
@@ -594,7 +613,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (w == TID_FDS) { KillTimer(h, TID_FDS); if (fdsPendingSide >= 0) { fdsInsert(fdsPendingSide); fdsPendingSide = -1; } }
             return 0;
         case WM_ACTIVATEAPP: if (!w) { nes::keys = nes::keys2 = 0; } return 0;
-        case WM_CLOSE: DestroyWindow(h); return 0;
+        case WM_CLOSE: if (luawin::canClose()) DestroyWindow(h); return 0;
         case WM_DESTROY: saveWinPos(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -622,7 +641,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
     int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc); if (argc > 1) { std::wstring a = argv[1]; std::wstring e = extOf(a); if (e == L".fm2" || e == L".bk2") {} else openGame(a); if (argc > 2) loadMovieData(argv[2]); } if (argv) LocalFree(argv);
     QueryPerformanceFrequency(&qpcFreq); LARGE_INTEGER last; QueryPerformanceCounter(&last); fpsT0 = last; double acc = 0; DWORD lastSave = GetTickCount(); bool quit = false;
     while (!quit) {
-        MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { if (msg.message == WM_QUIT) { quit = true; break; } if (!TranslateAcceleratorW(hMain, hAccel, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); } }
+        MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { if (msg.message == WM_QUIT) { quit = true; break; } if (luawin::handle(msg)) continue; if (!TranslateAcceleratorW(hMain, hAccel, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); } }
         if (quit) break;
         LARGE_INTEGER now; QueryPerformanceCounter(&now); double dt = (double)(now.QuadPart - last.QuadPart) * 1000.0 / qpcFreq.QuadPart; last = now; if (dt > 100) dt = 100;
         bool fg = GetForegroundWindow() == hMain || (GetForegroundWindow() && GetWindow(GetForegroundWindow(), GW_OWNER) == hMain);
@@ -639,7 +658,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int nShow) {
                 if (rew) { nes::keys = nes::keys2 = 0; rewinder::step(REWIND_STEP); wchar_t rb[48]; _snwprintf(rb, 48, L"REWIND  %.1f s", rewinder::seconds()); setPart(3, rb); }
                 liveKbOK = kbOK && !rew;
                 if (!rew) { rewinder::capture(); nes::keys = input::poll(0, kbOK); nes::keys2 = input::poll(1, kbOK); }
-                luah::beforeFrame(); nes::runFrame(); luah::afterFrame(); { std::string lm = luah::message(); if (!lm.empty()) setStatus(std::wstring(lm.begin(), lm.end())); } acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
+                feedLuaInput(); luah::beforeFrame(); nes::runFrame(); luah::afterFrame(); { std::string lm = luah::message(); if (!lm.empty()) { luawin::log(lm); std::string last = lm.substr(lm.find_last_of('\n') + 1); setStatus(std::wstring(last.begin(), last.end())); } } acc -= nes::FT; ran++; fpsFrames++; gifTick(); tools::tick(); if (nes::hasBattery) batteryDirty = true;
             }
             if (acc > nes::FT * 3) acc = 0;
             if (ran) { renderFrame(); present(); }
