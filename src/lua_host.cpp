@@ -29,10 +29,18 @@ static int text(lua_State* s) {
         for (int r = -1; r < 6; r++) for (int k = 0; k < 4; k++) { bool on = r >= 0 && r < 5 && k < 3 && (g >> (14 - r * 3 - k) & 1); px(cx + k, y + r, on ? fg : bg); }
         cx += 4; }
     return 0; }
-static int logf_(lua_State* s) { msg = luaL_checkstring(s, 1); return 0; }
+static int logf_(lua_State* s) { if (msg.size() < 20000) { if (!msg.empty()) msg += '\n'; msg += luaL_checkstring(s, 1); } return 0; }
 static int save(lua_State* s) { auto d = nes::saveState(); lua_pushlstring(s, (const char*)d.data(), d.size()); return 1; }
 static int load_(lua_State* s) { size_t n; const char* d = luaL_checklstring(s, 1, &n); std::string e; if (!nes::loadState((const uint8_t*)d, n, e)) return luaL_error(s, "%s", e.c_str()); return 0; }
-static int reset(lua_State*) { nes::softReset(); return 0; }
+static int prg_(lua_State* s) { lua_pushinteger(s, nes::prgPeek(I(s, 1))); return 1; }
+static int setprg_(lua_State* s) { nes::prgPoke(I(s, 1), I(s, 2) & 0xff); return 0; }
+static int oam_(lua_State* s) { lua_pushinteger(s, nes::oamPeek(I(s, 1))); return 1; }
+static int setoam_(lua_State* s) { nes::oamPoke(I(s, 1), I(s, 2) & 0xff); return 0; }
+static bool wantReset = false;   // a reset asked for by a script happens between frames, never mid-instruction
+static int reset(lua_State*) { wantReset = true; return 0; }
+static int mx = 0, my = 0; static bool mleft = false; static std::string kdown;
+static int input_(lua_State* s) { lua_pushinteger(s, mx); lua_pushinteger(s, my); lua_pushboolean(s, mleft); lua_pushstring(s, kdown.c_str()); return 4; }
+static int hook_(lua_State* s) { nes::memHook[I(s, 1) & 0xffff] = (unsigned char)I(s, 2); return 0; }
 static int pause_(lua_State* s) { nes::paused = lua_toboolean(s, 1); return 0; }
 
 static const char* PRELUDE = R"LUA(
@@ -64,7 +72,7 @@ local function fc(c, d) -- FCEUX: name, "#RRGGBB[AA]", 0xRRGGBBAA or {r,g,b,a}
   if type(c) == "string" then
     if c == "clear" then return CLEAR end
     if named[c:lower()] then return named[c:lower()] end
-    local h = c:match("^#(%x+)$") assert(h and (#h==6 or #h==8), "unknown colour "..c)
+    local h = c:match("^#?(%x+)$") assert(h and (#h==6 or #h==8), "unknown colour "..c)
     return ((255-tonumber(h:sub(7,8)~="" and h:sub(7,8) or "FF",16))<<24) | tonumber(h:sub(1,6),16)
   end
   if type(c) == "table" then return ((255-(c[4] or c.a or 255))<<24) | ((c[1] or c.r)<<16) | ((c[2] or c.g)<<8) | (c[3] or c.b) end
@@ -126,12 +134,14 @@ FCEU = emu
 
 -- Mesen
 emu.eventType = {startFrame="startFrame", endFrame="endFrame", inputPolled="inputPolled", scriptEnded="scriptEnded"}
-emu.memType = setmetatable({nesMemory=1, nesDebug=1, cpu=1, cpuDebug=1, nesInternalRam=1},
+emu.memType = setmetatable({nesMemory=1, nesDebug=1, cpu=1, cpuDebug=1, nesInternalRam=1, nesPrgRom=2, nesSpriteRam=3},
   {__index=function(_,k) error("memory type not supported: "..k, 2) end})
-function emu.read(a,_,signed) local v = rd(a) return signed and s8(v) or v end
-function emu.readWord(a,_,signed) local v = rd16(a) return signed and s16(v) or v end
-function emu.write(a,v) wr(a,v) end
-function emu.writeWord(a,v) wr(a,v&255) wr(a+1,(v>>8)&255) end
+local function rdm(a,t) if t == 2 then return n.prg(int(a)) end if t == 3 then return n.oam(int(a)) end return rd(a) end
+local function wrm(a,v,t) if t == 2 then n.setprg(int(a), int(v)) elseif t == 3 then n.setoam(int(a), int(v)) else wr(a,v) end end
+function emu.read(a,t,signed) local v = rdm(a,t) return signed and s8(v) or v end
+function emu.readWord(a,t,signed) local v = rdm(a,t) + 256*rdm(a+1,t) return signed and s16(v) or v end
+function emu.write(a,v,t) wrm(a,v,t) end
+function emu.writeWord(a,v,t) wrm(a,v&255,t) wrm(a+1,(v>>8)&255,t) end
 emu.read16, emu.write16 = emu.readWord, emu.writeWord
 local function mc(c,d) return c and (int(c)&0xffffffff) or d end
 function emu.drawPixel(x,y,c) n.pix(int(x),int(y),mc(c)) end
@@ -151,27 +161,105 @@ emu.reset, emu.createSavestate, emu.loadSavestate = n.reset, n.save, n.load
 emu.breakExecution, emu.resume = emu.pause, emu.unpause
 
 local function fire(e) for _,c in ipairs(events) do if c.e==e then c.f() end end end
+
+-- memory callbacks
+local R, W, A, mcbs = {}, {}, {}, {}   -- per address: Mesen/FCEUX read, Mesen pre-write, FCEUX post-write
+local function mask(a) n.hook(a, (R[a] and #R[a]>0 and 1 or 0) | (W[a] and #W[a]>0 and 2 or 0) | (A[a] and #A[a]>0 and 4 or 0)) end
+local function add(t, a, cb) t[a] = t[a] or {} table.insert(t[a], cb) mask(a) end
+local function del(t, a, cb) for i,v in ipairs(t[a] or {}) do if v==cb then table.remove(t[a], i) break end end mask(a) end
+local function fceuxReg(tab, key)
+  local mine = {}
+  return function(addr, size, fn)
+    if type(size) ~= "number" then size, fn = 1, size end
+    for a = int(addr), int(addr) + size - 1 do
+      if mine[a] then del(tab, a, mine[a]) mine[a] = nil end
+      if fn then mine[a] = {f=fn, fceux=true} add(tab, a, mine[a]) end
+    end
+  end
+end
+memory.registerwrite = fceuxReg(A)
+memory.register = memory.registerwrite
+memory.registerread = fceuxReg(R)
+memory.registerexec = function() error("execute callbacks are not supported yet", 2) end
+memory.registerrun = memory.registerexec
+emu.callbackType = {read="read", write="write"}
+function emu.addMemoryCallback(f, kind, first, last)
+  assert(kind=="read" or kind=="write", "only read and write memory callbacks are supported")
+  first = int(first) last = type(last)=="number" and int(last) or first
+  local cb, t = {f=f}, kind=="read" and R or W
+  for a=first,last do add(t, a, cb) end
+  mcbs[#mcbs+1] = {cb=cb, t=t, first=first, last=last}
+  return #mcbs
+end
+function emu.removeMemoryCallback(id)
+  local m = mcbs[id] if not m then return end
+  for a=m.first,m.last do del(m.t, a, m.cb) end mcbs[id] = false
+end
+local function memcall(kind, a, v)
+  local t = (kind==1 and R or kind==2 and W or A)[a]
+  for _,cb in ipairs(t or {}) do
+    if cb.fceux then cb.f(a, 1, v)
+    else local r = cb.f(a, v) if r ~= nil then v = int(r) & 255 end end
+  end
+  return v
+end
+
+-- keyboard and mouse
+input = {get=function()
+  local x,y,left,keys = n.input()
+  local t = {xmouse=x, ymouse=y, leftclick=left or nil}
+  for k in keys:gmatch("%S+") do t[k] = true end
+  return t end}
+input.read = input.get
+function emu.getMouseState() local x,y,left = n.input() return {x=x, y=y, left=left, right=false, middle=false} end
+-- Mesen key names ("Enter", "Left Shift", "Numpad Enter", "Q"); unknown names are an error, as in Mesen
+local alias = {["return"]="enter", numpadenter="enter", esc="escape", ctrl="control", leftctrl="control", leftalt="alt",
+  uparrow="up", downarrow="down", leftarrow="left", rightarrow="right"}
+local valid = {}
+for w in ("shift leftshift rightshift control alt space comma period up down left right enter tab escape backspace " ..
+  "insert delete home end pageup pagedown"):gmatch("%S+") do valid[w] = true end
+for c in ("abcdefghijklmnopqrstuvwxyz0123456789"):gmatch(".") do valid[c] = true end
+for i=1,12 do valid["f"..i] = true end
+for i=0,9 do valid["numpad"..i] = true end
+function emu.isKeyPressed(k)
+  local w = k:lower():gsub("[%s_]", "") w = alias[w] or w
+  assert(valid[w], "unknown key: "..k)
+  for held in pairs(input.get()) do if held:lower() == w then return true end end
+  return false
+end
+local onload = {}
+savestate.registerload = function(f) onload[1] = f end
+savestate.registersave = function() end
+emu.eventType.reset, emu.eventType.stateLoaded = "reset", "stateLoaded"
 return function(phase)
-  if phase=="before" then if before then before() end fire("startFrame") fire("inputPolled")
+  if phase=="reset" then fire("reset")
+  elseif phase=="stateload" then if onload[1] then onload[1]() end fire("stateLoaded")
+  elseif phase=="before" then if before then before() end fire("startFrame") fire("inputPolled")
   elseif phase=="after" then frames=frames+1 if after then after() end fire("endFrame")
   else if atexit then atexit() end fire("scriptEnded") end
-end
+end, memcall
 )LUA";
 
 static lua_State* co = nullptr;
-static int dispatch = LUA_NOREF;
+static int dispatch = LUA_NOREF, memRef = LUA_NOREF;
 static void hook(lua_State* s, lua_Debug*) { luaL_error(s, "script ran too long without emu.frameadvance()"); }
 static void guard(lua_State* s) { lua_sethook(s, hook, LUA_MASKCOUNT, 20000000); }
-static void kill() { if (L) lua_close(L); L = co = nullptr; }
-static void fail(lua_State* s) { const char* e = lua_tostring(s, -1); msg = std::string("Lua error: ") + (e ? e : "?"); kill(); }
+static void kill() { memset(nes::memHook, 0, sizeof nes::memHook); wantReset = false; if (L) lua_close(L); L = co = nullptr; }
+static void fail(lua_State* s) { const char* e = lua_tostring(s, -1); msg += std::string(msg.empty() ? "" : "\n") + "Lua error: " + (e ? e : "?"); kill(); }
 static void call(const char* phase) { if (!L) return; guard(L); lua_rawgeti(L, LUA_REGISTRYINDEX, dispatch); lua_pushstring(L, phase); if (lua_pcall(L, 1, 0, 0)) fail(L); }
+static int memHit(int kind, int addr, int val) {
+    if (!L) return val;
+    guard(L); lua_rawgeti(L, LUA_REGISTRYINDEX, memRef); lua_pushinteger(L, kind); lua_pushinteger(L, addr); lua_pushinteger(L, val);
+    if (lua_pcall(L, 3, 1, 0)) { fail(L); return val; }
+    int r = (int)lua_tointeger(L, -1) & 255; lua_pop(L, 1); return r; }
 static void resume() { if (!co) return; guard(co); int nr = 0, r = lua_resume(co, L, 0, &nr); if (r == LUA_YIELD) lua_pop(co, nr); else if (r == LUA_OK) co = nullptr; else fail(co); }
 
 bool load(const std::string& src, const std::string& name) {
     stop(); msg.clear(); L = luaL_newstate(); luaL_openlibs(L);
-    static const luaL_Reg fn[] = {{"peek", peek}, {"poke", poke}, {"regs", regs}, {"joy", joy}, {"setjoy", setjoy}, {"pix", pix}, {"text", text}, {"log", logf_}, {"save", save}, {"load", load_}, {"reset", reset}, {"pause", pause_}, {nullptr, nullptr}};
-    luaL_newlib(L, fn); lua_setglobal(L, "_n");
-    if (luaL_dostring(L, PRELUDE)) { fail(L); return false; }
+    static const luaL_Reg fn[] = {{"peek", peek}, {"poke", poke}, {"regs", regs}, {"joy", joy}, {"setjoy", setjoy}, {"pix", pix}, {"text", text}, {"log", logf_}, {"save", save}, {"load", load_}, {"reset", reset}, {"pause", pause_}, {"input", input_}, {"prg", prg_}, {"oam", oam_}, {"setoam", setoam_}, {"setprg", setprg_}, {"hook", hook_}, {nullptr, nullptr}};
+    nes::memHookFn = memHit; luaL_newlib(L, fn); lua_setglobal(L, "_n");
+    if (luaL_loadstring(L, PRELUDE) || lua_pcall(L, 0, 2, 0)) { fail(L); return false; }
+    memRef = luaL_ref(L, LUA_REGISTRYINDEX);
     dispatch = luaL_ref(L, LUA_REGISTRYINDEX);
     co = lua_newthread(L); luaL_ref(L, LUA_REGISTRYINDEX);
     if (luaL_loadbuffer(co, src.data(), src.size(), ("@" + name).c_str())) { fail(co); return false; }
@@ -179,7 +267,9 @@ bool load(const std::string& src, const std::string& name) {
     return true;   // the script starts at the next frame
 }
 void stop() { if (L) { call("exit"); kill(); } }
-void beforeFrame() { if (!L) return; for (auto& p : ov) p = 0xff000000u; resume(); call("before"); }
+void event(const char* name) { call(name); }
+void setInput(int x, int y, bool left, const std::string& keys) { mx = x; my = y; mleft = left; kdown = keys; }
+void beforeFrame() { if (!L) return; if (wantReset) { wantReset = false; nes::softReset(); call("reset"); if (!L) return; } for (auto& p : ov) p = 0xff000000u; resume(); call("before"); }
 void afterFrame() {
     if (!L) return; call("after"); if (!L) return;
     for (int i = 0; i < 256 * 240; i++) { uint32_t c = ov[i]; int a = 255 - (c >> 24); if (!a) continue;

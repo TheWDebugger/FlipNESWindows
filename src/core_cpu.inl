@@ -18,8 +18,8 @@ static int vsRd(int a) {
 }
 
 static void bt(int r, int a) { atick(); tkd++; if (r && dmcReq) dmcDma(a); }
-static int rd(int a) { if (inS) bt(1, a); return ibus = rd1(a); }
-static void wr(int a, int d) { if (inS) bt(0, 0); ibus = d; wr1(a, d); }
+static int rd(int a) { if (inS) bt(1, a); ibus = rd1(a); if (memHook[a & 0xffff] & 1) ibus = memHookFn(1, a & 0xffff, ibus); return ibus; }
+static void wr(int a, int d) { if (inS) bt(0, 0); int h = memHook[a & 0xffff]; if (h & 2) d = memHookFn(2, a & 0xffff, d); ibus = d; wr1(a, d); if (h & 4) memHookFn(4, a & 0xffff, d); }
 
 static void dmcImplicit() { if (D.len == 1 && !D.loop && D.bits == 1 && D.tm == 0 && D.buf >= 0) { D.shift = D.buf; D.sil = 0; D.ca = D.addr; D.cl = D.len; D.disAt = cyc + impK; } }
 static void dmcGet() { D.buf = rd1(D.ca); D.ca = ((D.ca + 1) & 0xffff) | 0x8000; D.cl--; if (!D.cl) { if (D.loop) { D.ca = D.addr; D.cl = D.len; } else if (D.ie) D.irq = 1; } dmaN++; }

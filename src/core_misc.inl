@@ -14,7 +14,7 @@ void setRegion(int r) { setRegionImpl(r); if (hooks.audio) hooks.audio(nullptr, 
 
 static void reset_(bool clearSram) {
     panic_(); apuInit(); midiInit_(); epSeen = 0; epReset(); epUpd(); epAc = 0; epM = 0; epN = 0; eLast = 0;
-    memset(ram, 0, sizeof ram); memset(vram, 0, sizeof vram); memcpy(pram, PWR_PAL, 32); memset(oam, 0, sizeof oam);
+    memset(ram, 0, sizeof ram); memset(vram, 0, sizeof vram); memcpy(pram, PWR_PAL, 32); memset(oam, 0, sizeof oam); rdAbs = -1000000000; rdAd = 0;
     if (clearSram) std::fill(sram.begin(), sram.end(), 0);
     pRstUntil = cyc + RSTC();
     A = X = Y = 0; sp = 0xfd; p = 0x24; nmi = 0; ctrl = mask = vbl = s0 = ovf = v = t = fx = w = oa = buf = 0; debt = 0; stall = 0; pdot = 0;
@@ -45,7 +45,7 @@ void runFrame() {
     if (animOn) animPre();
     for (int sl = 0; sl < SL; sl++) {
         pdot = sl * 341 - debt * DOT; evNext = sl * 341 + 65; rstNext = sl * 341 + 257;
-        if (sl == 0) { if (tas) tas->armed = 1; vSetD = vClrD = nSet = sfD = 0; if (!chtRam.empty()) chtPoke(); oddF ^= 1; ey = ex = 0; vsTick(); }
+        if (sl == 0) { if (tas) tas->armed = 1; vSetD = vClrD = nSet = sfD = 0; if (!chtRam.empty()) chtPoke(); oddF ^= 1; ey = ex = 0; rdAbs -= (i64)SL * 341 /* rdAbs counts dots from the start of the frame */; vsTick(); }
         else if (sl == 241) { tasTick(); if (!chtRam.empty()) chtPoke(); }
         if (mapper == 4 || gLine) mmcAt = (sl < 240 || sl == SL - 1) ? sl * 341 + 260 : -1;
         else if (mapper == 5) m5Line(sl);
@@ -292,6 +292,11 @@ int cpuPeek(int a) {
     if (a >= 0x6000) { if (mapper == 20) return fdsRam[a - 0x6000]; if (mapper == 5) return (size_t)(m5rb * 8192 + a - 0x6000) < sram.size() ? sram[m5rb * 8192 + a - 0x6000] : 0; return (size_t)(a - 0x6000) < sram.size() ? sram[a - 0x6000] : 0; }
     return 0;
 }
+// attribute bytes (every 4th, offset 2) have no bits 2-4 on the chip
+int oamPeek(int a) { return (unsigned)a < 256 ? oam[a] & ((a & 3) == 2 ? 0xe3 : 255) : 0; }
+void oamPoke(int a, int v) { if ((unsigned)a < 256) oam[a] = (u8)v; }
+int prgPeek(int o) { return (unsigned)o < prg.size() ? prg[o] : 0; }
+void prgPoke(int o, int v) { if ((unsigned)o < prg.size()) prg[o] = (u8)v; }
 void cpuPoke(int a, int vv) { a &= 0xffff; if (a < 0x2000) ram[a & 0x7ff] = (u8)vv; else if (mapper == 186 && a >= 0x4400 && a < 0x8000) sbWr(a, vv); else if (a >= 0x6000 && a < 0x8000 && (size_t)(a - 0x6000) < sram.size()) sram[a - 0x6000] = (u8)vv; }
 // Where does a CPU address read from right now? Runs cpuPeek() once and looks at which PRG byte it touched, so every mapper (including the
 // generic engine) is followed without a second copy of its banking logic. -1 = not PRG (RAM, registers, open bus, CHR, the Study Box).

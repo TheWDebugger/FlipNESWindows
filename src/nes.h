@@ -40,6 +40,8 @@ extern std::string romName, romId;
 extern int outMode;                  // 0 APU sound, 1 MIDI device, 2 off, 3 MarioNES MIDI
 extern bool crushOn, swOn;
 extern unsigned char dutyMap[4]; extern int dutyMask; extern bool dutyExchange, dutyMmc5;
+// CPU bus hooks for scripting. memHook[addr] bits: 1 = read (may replace the value), 2 = before write (may replace it), 4 = after write.
+extern unsigned char memHook[65536]; extern int (*memHookFn)(int kind, int addr, int val);
 extern int triDuty, triFall, noiseDuty, noiseForce; extern bool noiseSwap;
 extern int epMode;                   // 0 auto, 1 always, 2 off
 extern double epVol;
@@ -163,6 +165,10 @@ int  ppuPeek(int addr);                                // PPU address space read
 void ppuPoke(int addr, int val);
 int  cpuPeek(int addr);                                // RAM, cartridge RAM and ROM windows only (no register side effects)
 void cpuPoke(int addr, int val);
+int  prgPeek(int offset);                              // PRG ROM by offset (no iNES header), 0 outside it
+void prgPoke(int offset, int val);
+int  oamPeek(int addr);                                // sprite RAM (256 bytes), 0 outside it
+void oamPoke(int addr, int val);
 int  cpuPrgOffset(int addr);                           // PRG ROM offset that a CPU address ($6000-$FFFF) reads from right now, -1 if it is not PRG ROM
 int  cpuWriteCode(int addr, int val);                  // patch one byte for the assembler: 0 = not writable, 1 = RAM, 2 = PRG ROM (the image "Save ROM" writes out)
 struct CpuRegs { int A, X, Y, sp, pc, p; int64_t cyc; int ctrl, mask, v, t; };
