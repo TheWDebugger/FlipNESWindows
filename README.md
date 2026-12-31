@@ -33,8 +33,8 @@ The triangle and noise channels have no duty setting on real hardware. The exper
 
 ## Lua scripts
 
-**Lua > Run script...** runs FCEUX-style and Mesen-style scripts (Lua 5.4). Supported: CPU memory read/write, registers, joypads, frame loop and frame callbacks, basic drawing and text, in-memory savestates, pause and reset.
-Not supported yet: memory read/write/execute callbacks, PPU/OAM/ROM access, `gui.gdoverlay`, savestate files, script windows. Lua 5.1 features removed in 5.4 (such as `setfenv`) do not work. Only run scripts you trust: they can read and write files.
+**Lua > Script window...** edits scripts inside the emulator, with Run (F5), Stop, Save and an output box. **Lua > Run script...** runs FCEUX-style and Mesen-style scripts (Lua 5.4). Supported: CPU memory read/write, registers, joypads, frame loop and frame callbacks, basic drawing and text, in-memory savestates, pause and reset, memory read and write callbacks, reset and state-load events, and keyboard and mouse input.
+Not supported yet: execute callbacks, PPU memory (sprite RAM and PRG ROM are available through `emu.memType` in Mesen-style scripts), `gui.gdoverlay`, savestate files, script windows. Lua 5.1 features removed in 5.4 (such as `setfenv`) do not work. Only run scripts you trust: they can read and write files.
 
 ## FrameForge (TAS maker)
 

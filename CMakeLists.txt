@@ -22,7 +22,7 @@ endif()
 if(WIN32)
   enable_language(RC)
   add_executable(FlipNES WIN32
-    src/win/main.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp src/win/rewind.cpp
+    src/win/main.cpp src/win/luawin.cpp src/win/tools.cpp src/win/video.cpp src/win/audio.cpp src/win/input.cpp src/win/util.cpp src/win/rewind.cpp
     src/win/wavconv.cpp src/win/animconv.cpp src/synth.cpp src/tasfile.cpp src/win/forge.cpp src/wav2studybox.cpp src/tapeprep.cpp src/nesanim_conv.cpp
     src/win/flipnes.rc)
   target_link_libraries(FlipNES PRIVATE nes_core user32 gdi32 comctl32 comdlg32 winmm shell32 kernel32)
