@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+    namespace 'com.flipnes.android'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.flipnes.android'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+        externalNativeBuild { cmake { arguments '-DCMAKE_BUILD_TYPE=Release' } }
+    }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+}
