@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(flipnes CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../src)
+add_library(flipnes SHARED jni.cpp ${SRC}/nes_core.cpp ${SRC}/lua_host.cpp ${SRC}/asm6502.cpp)
+target_include_directories(flipnes PRIVATE ${SRC})
+target_compile_options(flipnes PRIVATE -O3)
+target_link_libraries(flipnes jnigraphics)
