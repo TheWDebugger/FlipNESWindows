@@ -1,6 +1,6 @@
 # FlipNES for the Nintendo 3DS (`.3dsx`)
 
-A port of the FlipNES front end to 3DS homebrew. The **emulation core is the same code as the Windows build** (`src/nes_core.cpp` and
+A port of the FlipNES front end to 3DS homebrew. The **emulation core is the same code as the Plus build** (`src/nes_core.cpp` and
 the `.inl` files, unchanged); only `src/ctr/` is new:
 
 | File | What it does |
